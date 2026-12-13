@@ -850,156 +850,148 @@ function PipelineRelayConnector({
     <div className="relative flex items-stretch" title={label} aria-label={label}>
       <div className="hidden w-12 shrink-0 sm:block md:w-16" aria-hidden="true" />
       <div className="flex flex-1 items-center justify-center">
-        <div className="relative flex h-8 w-10 items-center justify-center">
+        <div className="relative flex h-7 w-8 items-center justify-center">
           {state === 'active' && (
-            <>
-              <span
-                aria-hidden="true"
-                className="phasor-relay-aura pointer-events-none absolute inset-y-0.5 w-4 rounded-full bg-gradient-to-b from-emerald-400/20 via-sky-400/32 to-violet-400/22 blur-[3px]"
+            <svg
+              viewBox="0 0 20 26"
+              width={20}
+              height={26}
+              aria-hidden="true"
+              className="pointer-events-none overflow-visible"
+            >
+              <line x1="10" y1="0" x2="10" y2="23" stroke="#bae6fd" strokeWidth="1.6" />
+              <line
+                x1="10"
+                y1="0"
+                x2="10"
+                y2="23"
+                stroke="#0ea5e9"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                pathLength={100}
+                className="phasor-fiber-relay-beam"
               />
-              <div className="phasor-relay-stream-flow relative h-full w-[2.5px] overflow-hidden rounded-full">
-                <span className="phasor-relay-drop absolute inset-x-0 top-0 h-[52%] rounded-full" />
-                <span className="phasor-relay-drop phasor-relay-drop-delayed absolute inset-x-0 top-0 h-[44%] rounded-full opacity-85" />
-              </div>
-              <svg
-                viewBox="0 0 22 28"
-                width={22}
-                height={28}
-                aria-hidden="true"
-                className="pointer-events-none absolute overflow-visible"
-              >
-                <path
-                  d="M5.5 7.5 L11 13 L16.5 7.5"
-                  fill="none"
-                  stroke="#0ea5e9"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="phasor-relay-chevron-1"
-                />
-                <path
-                  d="M5.5 15 L11 20.5 L16.5 15"
-                  fill="none"
-                  stroke="#8b5cf6"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="phasor-relay-chevron-2"
-                />
-              </svg>
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -top-[2px] h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_7px_rgba(16,185,129,0.95)]"
+              <line
+                x1="10"
+                y1="0"
+                x2="10"
+                y2="23"
+                stroke="#ffffff"
+                strokeWidth="0.9"
+                strokeLinecap="round"
+                pathLength={100}
+                opacity={0.92}
+                className="phasor-fiber-relay-beam"
               />
-              <span
-                aria-hidden="true"
-                className="phasor-orb-pulse pointer-events-none absolute -bottom-[2.5px] h-2 w-2 rounded-full bg-sky-400 shadow-[0_0_9px_rgba(14,165,233,0.95)]"
+              <path
+                d="M6.4 18.5 L10 22.2 L13.6 18.5"
+                fill="none"
+                stroke="#0284c7"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               />
-            </>
+            </svg>
           )}
 
           {state === 'charging' && (
-            <>
-              <div className="relative h-full w-[2px] overflow-hidden rounded-full bg-gradient-to-b from-sky-300/85 via-sky-200/55 to-slate-200/50">
-                <span className="phasor-relay-drop-soft absolute inset-x-0 top-0 h-[46%] rounded-full" />
-              </div>
-              <svg
-                viewBox="0 0 22 28"
-                width={22}
-                height={28}
-                aria-hidden="true"
-                className="pointer-events-none absolute overflow-visible"
-              >
-                <path
-                  d="M6 11 L11 16 L16 11"
-                  fill="none"
-                  stroke="#38bdf8"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="phasor-relay-chevron-soft"
-                />
-              </svg>
-              <span
-                aria-hidden="true"
-                className="phasor-orb-pulse pointer-events-none absolute -top-[2px] h-1.5 w-1.5 rounded-full bg-sky-400 shadow-[0_0_6px_rgba(56,189,248,0.85)]"
+            <svg
+              viewBox="0 0 20 26"
+              width={20}
+              height={26}
+              aria-hidden="true"
+              className="pointer-events-none overflow-visible"
+            >
+              <line x1="10" y1="0" x2="10" y2="23" stroke="#e0f2fe" strokeWidth="1.5" />
+              <line
+                x1="10"
+                y1="0"
+                x2="10"
+                y2="23"
+                stroke="#38bdf8"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                pathLength={100}
+                className="phasor-fiber-relay-beam-soft"
               />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -bottom-[2px] h-1.5 w-1.5 rounded-full bg-slate-300/85"
+              <path
+                d="M6.6 18.5 L10 22 L13.4 18.5"
+                fill="none"
+                stroke="#38bdf8"
+                strokeWidth="1.45"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               />
-            </>
+            </svg>
           )}
 
           {state === 'done' && (
-            <>
-              <div className="h-full w-[2px] rounded-full bg-gradient-to-b from-emerald-300/85 via-teal-300/80 to-sky-300/80" />
-              <svg
-                viewBox="0 0 22 28"
-                width={22}
-                height={28}
-                aria-hidden="true"
-                className="pointer-events-none absolute overflow-visible"
-              >
-                <path
-                  d="M6.5 11.5 L11 16 L15.5 11.5"
-                  fill="none"
-                  stroke="#10b981"
-                  strokeOpacity="0.85"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -top-[2px] h-1.5 w-1.5 rounded-full bg-emerald-400/85"
+            <svg
+              viewBox="0 0 20 26"
+              width={20}
+              height={26}
+              aria-hidden="true"
+              className="pointer-events-none overflow-visible"
+            >
+              <line x1="10" y1="0" x2="10" y2="23" stroke="#34d399" strokeWidth="1.55" />
+              <path
+                d="M6.6 18.5 L10 22 L13.4 18.5"
+                fill="none"
+                stroke="#10b981"
+                strokeWidth="1.55"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -bottom-[2px] h-1.5 w-1.5 rounded-full bg-sky-400/75"
-              />
-            </>
+            </svg>
           )}
 
           {state === 'blocked' && (
-            <>
-              <div className="h-full border-l-[1.5px] border-dashed border-rose-300/85" />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute h-2 w-2 rounded-full bg-rose-400/85 ring-2 ring-white"
+            <svg
+              viewBox="0 0 20 26"
+              width={20}
+              height={26}
+              aria-hidden="true"
+              className="pointer-events-none overflow-visible"
+            >
+              <line
+                x1="10"
+                y1="0"
+                x2="10"
+                y2="24"
+                stroke="#fda4af"
+                strokeWidth="1.4"
+                strokeDasharray="3 3"
               />
-            </>
+              <circle cx="10" cy="13" r="2.8" fill="#f43f5e" stroke="#ffffff" strokeWidth="1.2" />
+            </svg>
           )}
 
           {state === 'pending' && (
-            <>
-              <div className="h-full border-l-[1.5px] border-dashed border-slate-300/75" />
-              <svg
-                viewBox="0 0 22 28"
-                width={22}
-                height={28}
-                aria-hidden="true"
-                className="pointer-events-none absolute overflow-visible"
-              >
-                <path
-                  d="M6.5 11.5 L11 16 L15.5 11.5"
-                  fill="none"
-                  stroke="#cbd5e1"
-                  strokeWidth="1.45"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -top-[1.5px] h-1 w-1 rounded-full bg-slate-300/80"
+            <svg
+              viewBox="0 0 20 26"
+              width={20}
+              height={26}
+              aria-hidden="true"
+              className="pointer-events-none overflow-visible"
+            >
+              <line
+                x1="10"
+                y1="0"
+                x2="10"
+                y2="23"
+                stroke="#cbd5e1"
+                strokeWidth="1.3"
+                strokeDasharray="2.5 3.5"
               />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -bottom-[1.5px] h-1 w-1 rounded-full bg-slate-300/80"
+              <path
+                d="M6.8 18.5 L10 21.8 L13.2 18.5"
+                fill="none"
+                stroke="#cbd5e1"
+                strokeWidth="1.35"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               />
-            </>
+            </svg>
           )}
         </div>
       </div>
@@ -1482,51 +1474,89 @@ export function DelegationGroupCard({
   const isDagGroup = isMulti && delegationMode === 'dag' && dagStages.length >= 2;
   const hasParallelDagStage = isDagGroup && dagStages.some((s) => s.items.length > 1);
   const isOrderedFlowGroup = isPipelineGroup || isDagGroup || isLoopGroup;
+  const fiberSvgId = useId().replace(/:/g, '');
   const firstEntryId = entries[0]?.runId ?? null;
   const lastEntryId = entries[entries.length - 1]?.runId ?? null;
   const stackRef = useRef<HTMLDivElement | null>(null);
-  const firstRowRef = useRef<HTMLDivElement | null>(null);
-  const lastRowRef = useRef<HTMLDivElement | null>(null);
-  const [spineBounds, setSpineBounds] = useState<{ top: number; height: number } | null>(null);
+  const trunkRef = useRef<HTMLDivElement | null>(null);
+  const gutterRef = useRef<HTMLDivElement | null>(null);
+  const rowRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const [fiberGeom, setFiberGeom] = useState<{
+    height: number;
+    branchWidth: number;
+    trunkY: number;
+    rowYs: number[];
+  } | null>(null);
+
+  const rowCount = isDagGroup ? dagStages.length : entries.length;
+  rowRefs.current.length = rowCount;
 
   useLayoutEffect(() => {
     if (!isMulti) {
-      setSpineBounds(null);
+      setFiberGeom(null);
       return;
     }
 
-    const updateBounds = () => {
+    const updateGeom = () => {
       const stack = stackRef.current;
-      const firstRow = firstRowRef.current;
-      const lastRow = lastRowRef.current;
-      if (!stack || !firstRow || !lastRow) return;
+      if (!stack) return;
       const stackRect = stack.getBoundingClientRect();
-      const firstRect = firstRow.getBoundingClientRect();
-      const lastRect = lastRow.getBoundingClientRect();
       const scale = stack.offsetHeight > 0 ? stackRect.height / stack.offsetHeight : 1;
       const safeScale = scale > 0.01 ? scale : 1;
-      const top = Math.max(0, (firstRect.top - stackRect.top + firstRect.height / 2) / safeScale);
-      const bottom = Math.max(
-        top,
-        (lastRect.top - stackRect.top + lastRect.height / 2) / safeScale
+      const height = Math.max(1, stack.offsetHeight);
+      const branchWidth = Math.max(
+        24,
+        Math.round((gutterRef.current?.getBoundingClientRect().width ?? 64) / safeScale)
       );
-      const height = Math.max(0, bottom - top);
-      setSpineBounds((prev) =>
-        prev && Math.abs(prev.top - top) < 0.5 && Math.abs(prev.height - height) < 0.5
-          ? prev
-          : { top, height }
-      );
+      const rowYs: number[] = [];
+      for (let i = 0; i < rowCount; i += 1) {
+        const el = rowRefs.current[i];
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        rowYs.push(Math.max(0, (r.top - stackRect.top + r.height / 2) / safeScale));
+      }
+      if (rowYs.length === 0) return;
+      const trunkEl = trunkRef.current;
+      const trunkY = trunkEl
+        ? Math.max(
+            0,
+            Math.min(
+              height,
+              (trunkEl.getBoundingClientRect().top -
+                stackRect.top +
+                trunkEl.getBoundingClientRect().height / 2) /
+                safeScale
+            )
+          )
+        : (rowYs[0] + rowYs[rowYs.length - 1]) / 2;
+
+      setFiberGeom((prev) => {
+        if (
+          prev &&
+          Math.abs(prev.height - height) < 0.5 &&
+          Math.abs(prev.branchWidth - branchWidth) < 0.5 &&
+          Math.abs(prev.trunkY - trunkY) < 0.5 &&
+          prev.rowYs.length === rowYs.length &&
+          prev.rowYs.every((v, idx) => Math.abs(v - rowYs[idx]) < 0.5)
+        ) {
+          return prev;
+        }
+        return { height, branchWidth, trunkY, rowYs };
+      });
     };
 
-    updateBounds();
+    updateGeom();
 
     if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => updateBounds());
+    const ro = new ResizeObserver(() => updateGeom());
     if (stackRef.current) ro.observe(stackRef.current);
-    if (firstRowRef.current) ro.observe(firstRowRef.current);
-    if (lastRowRef.current) ro.observe(lastRowRef.current);
+    if (trunkRef.current) ro.observe(trunkRef.current);
+    if (gutterRef.current) ro.observe(gutterRef.current);
+    for (const el of rowRefs.current) {
+      if (el) ro.observe(el);
+    }
     return () => ro.disconnect();
-  }, [isMulti, entries.length, delegationMode, dagStages.length, firstEntryId, lastEntryId]);
+  }, [isMulti, rowCount, delegationMode, firstEntryId, lastEntryId]);
 
   if (entries.length === 0) return null;
 
@@ -1547,28 +1577,28 @@ export function DelegationGroupCard({
         : 'completed';
   const wireClass =
     hubState === 'running'
-      ? 'bg-gradient-to-r from-emerald-200/90 via-sky-200/90 to-violet-200/90'
+      ? 'bg-sky-200/90'
       : hubState === 'failed'
-        ? 'bg-gradient-to-r from-rose-300/90 via-rose-200/90 to-slate-200/90'
+        ? 'bg-rose-300/90'
         : hubState === 'warning'
-          ? 'bg-gradient-to-r from-amber-300/90 via-amber-200/80 to-slate-200/90'
-          : 'bg-gradient-to-r from-indigo-200/75 via-sky-200/70 to-slate-200/90';
+          ? 'bg-amber-300/90'
+          : 'bg-emerald-400/85';
   const leftDotClass =
     hubState === 'running'
-      ? 'bg-sky-400 shadow-[0_0_8px_rgba(14,165,233,0.9)] phasor-orb-pulse'
+      ? 'bg-sky-500 ring-[1.5px] ring-white'
       : hubState === 'failed'
-        ? 'bg-rose-400 shadow-[0_0_6px_rgba(244,63,94,0.75)]'
+        ? 'bg-rose-500 ring-[1.5px] ring-white'
         : hubState === 'warning'
-          ? 'bg-amber-400'
-          : 'bg-sky-300/85';
+          ? 'bg-amber-500 ring-[1.5px] ring-white'
+          : 'bg-emerald-500 ring-[1.5px] ring-white';
   const rightDotClass =
     hubState === 'running'
-      ? 'bg-violet-400 shadow-[0_0_9px_rgba(139,92,246,0.9)] phasor-orb-pulse'
+      ? 'bg-sky-500 ring-[1.5px] ring-white'
       : hubState === 'failed'
-        ? 'bg-rose-300'
+        ? 'bg-rose-400 ring-[1.5px] ring-white'
         : hubState === 'warning'
-          ? 'bg-amber-300'
-          : 'bg-slate-300/90';
+          ? 'bg-amber-400 ring-[1.5px] ring-white'
+          : 'bg-emerald-500 ring-[1.5px] ring-white';
 
   const fromAgentId =
     (typeof firstNode.meta?.fromAgentId === 'string' && firstNode.meta.fromAgentId
@@ -1712,29 +1742,24 @@ export function DelegationGroupCard({
             )}
           </div>
 
-          {/* Wide Optical Pulse Laser Bridge (aligned with Hub center) */}
+          {/* Precision Fiber Bridge (aligned with Hub center) */}
           <div className="relative mt-[32px] hidden h-5 w-20 shrink-0 items-center sm:flex md:w-28">
             <div
               className={`relative w-full overflow-hidden rounded-full ${
-                anyRunning
-                  ? 'h-[2.5px] shadow-[0_0_8px_rgba(14,165,233,0.42)]'
-                  : 'h-[2px]'
+                anyRunning ? 'h-[1.75px]' : 'h-[1.6px]'
               } ${wireClass}`}
             >
               {anyRunning && (
-                <>
-                  <span className="phasor-delegation-wire-pulse absolute inset-y-0 left-0 w-[46%] rounded-full" />
-                  <span className="phasor-delegation-wire-pulse phasor-delegation-wire-pulse-delayed absolute inset-y-0 left-0 w-[34%] rounded-full opacity-80" />
-                </>
+                <span className="phasor-delegation-wire-pulse absolute inset-y-0 left-0 w-[44%] rounded-full" />
               )}
             </div>
 
             <span
-              className={`pointer-events-none absolute left-0 h-2 w-2 -translate-x-1/2 rounded-full transition-all ${leftDotClass}`}
+              className={`pointer-events-none absolute left-0 h-1.5 w-1.5 -translate-x-1/2 rounded-full transition-all ${leftDotClass}`}
             />
 
             <span
-              className={`pointer-events-none absolute right-0 h-2 w-2 translate-x-1/2 rounded-full transition-all ${rightDotClass}`}
+              className={`pointer-events-none absolute right-0 h-1.5 w-1.5 translate-x-1/2 rounded-full transition-all ${rightDotClass}`}
             />
           </div>
 
@@ -1767,29 +1792,23 @@ export function DelegationGroupCard({
               )}
             </div>
 
-            {/* Horizontal trunk rail from Hub equator to vertical fan-out spine */}
-            <div className="relative mb-[38px] flex h-5 w-8 shrink-0 items-center md:w-12">
+            {/* Horizontal Precision Fiber trunk from Hub equator to vertical rounded-corner SVG spine */}
+            <div
+              ref={trunkRef}
+              className="relative mb-[38px] flex h-5 w-8 shrink-0 items-center md:w-12"
+            >
               <div
                 className={`relative w-full overflow-hidden rounded-full ${
-                  anyRunning
-                    ? 'h-[2.5px] shadow-[0_0_8px_rgba(14,165,233,0.42)]'
-                    : 'h-[2px]'
+                  anyRunning ? 'h-[1.75px]' : 'h-[1.6px]'
                 } ${wireClass}`}
               >
                 {anyRunning && (
-                  <>
-                    <span className="phasor-delegation-wire-pulse absolute inset-y-0 left-0 w-[55%] rounded-full" />
-                    <span className="phasor-delegation-wire-pulse phasor-delegation-wire-pulse-delayed absolute inset-y-0 left-0 w-[38%] rounded-full opacity-80" />
-                  </>
+                  <span className="phasor-delegation-wire-pulse absolute inset-y-0 left-0 w-[52%] rounded-full" />
                 )}
               </div>
 
               <span
-                className={`pointer-events-none absolute left-0 h-2 w-2 -translate-x-1/2 rounded-full transition-all ${leftDotClass}`}
-              />
-
-              <span
-                className={`pointer-events-none absolute right-0 z-10 h-2 w-2 translate-x-1/2 rounded-full transition-all ${rightDotClass}`}
+                className={`pointer-events-none absolute left-0 h-1.5 w-1.5 -translate-x-1/2 rounded-full transition-all ${leftDotClass}`}
               />
             </div>
           </div>
@@ -1799,54 +1818,190 @@ export function DelegationGroupCard({
             ref={stackRef}
             className={`relative flex min-w-0 flex-1 flex-col ${isOrderedFlowGroup ? 'py-1.5' : ''}`}
           >
-            {/* Continuous vertical optical spine connecting Main Session trunk to all delegated cards */}
-            {spineBounds && spineBounds.height > 0 && (
-              <div
-                aria-hidden="true"
-                style={{ top: spineBounds.top, height: spineBounds.height }}
-                className={`pointer-events-none absolute left-0 hidden -translate-x-1/2 overflow-hidden rounded-full sm:block ${
-                  anyRunning
-                    ? 'w-[2.5px] phasor-delegation-spine-flow'
-                    : hubState === 'failed'
-                      ? 'w-[2px] bg-gradient-to-b from-rose-200/85 via-rose-300/80 to-slate-200/85'
-                      : hubState === 'warning'
-                        ? 'w-[2px] bg-gradient-to-b from-amber-200/85 via-amber-200/75 to-slate-200/85'
-                        : 'w-[2px] bg-gradient-to-b from-indigo-200/70 via-sky-200/70 to-emerald-200/75'
-                }`}
-              >
-                {anyRunning &&
-                  (isOrderedFlowGroup ? (
-                    <>
-                      <span className="phasor-delegation-spine-pulse-down absolute inset-x-0 top-0 h-[28%] rounded-full" />
-                      <span
-                        style={{ animationDelay: '0.7s' }}
-                        className="phasor-delegation-spine-pulse-down absolute inset-x-0 top-0 h-[26%] rounded-full opacity-90"
-                      />
-                      <span
-                        style={{ animationDelay: '1.4s' }}
-                        className="phasor-delegation-spine-pulse-down absolute inset-x-0 top-0 h-[24%] rounded-full opacity-80"
-                      />
-                    </>
-                  ) : (
-                    <>
-                      <div className="absolute inset-x-0 top-0 h-1/2 overflow-hidden">
-                        <span className="phasor-delegation-spine-pulse-half-up absolute inset-x-0 bottom-0 h-[44%] rounded-full" />
-                        <span
-                          style={{ animationDelay: '0.78s' }}
-                          className="phasor-delegation-spine-pulse-half-up absolute inset-x-0 bottom-0 h-[36%] rounded-full opacity-80"
+            {/* Unified Precision Fiber SVG connecting Main Session trunk to every row with smooth rounded corners */}
+            {fiberGeom && fiberGeom.rowYs.length > 0 && (() => {
+              const { height, branchWidth, trunkY, rowYs } = fiberGeom;
+              type FiberRowState = 'running' | 'completed' | 'failed' | 'warning' | 'queued';
+              const rowStates: Array<{ state: FiberRowState; hideEndDot: boolean }> = isDagGroup
+                ? dagStages.map((stage) => {
+                    const se = stage.items.map((it) => it.entry);
+                    const sRun = se.some((e) => e.run?.status === 'running');
+                    const sFail = !sRun && se.some((e) => e.run?.status === 'failed');
+                    const sWarn =
+                      !sRun &&
+                      !sFail &&
+                      se.some(
+                        (e) => e.run?.status === 'rate_limited' || e.run?.status === 'cancelled'
+                      );
+                    const sDone =
+                      !sRun && !sFail && !sWarn && se.every((e) => e.run?.status === 'completed');
+                    const state: FiberRowState = sRun
+                      ? 'running'
+                      : sFail
+                        ? 'failed'
+                        : sWarn
+                          ? 'warning'
+                          : sDone
+                            ? 'completed'
+                            : 'queued';
+                    const isCentered = stage.items.length === 1 && hasParallelDagStage;
+                    return { state, hideEndDot: isCentered };
+                  })
+                : entries.map((entry) => {
+                    const st = entry.run?.status;
+                    const state: FiberRowState =
+                      st === 'running'
+                        ? 'running'
+                        : st === 'completed'
+                          ? 'completed'
+                          : st === 'failed'
+                            ? 'failed'
+                            : st === 'rate_limited' || st === 'cancelled'
+                              ? 'warning'
+                              : 'queued';
+                    return { state, hideEndDot: false };
+                  });
+
+              const orderRank: Record<FiberRowState, number> = {
+                queued: 0,
+                warning: 1,
+                failed: 2,
+                completed: 3,
+                running: 4
+              };
+              const branches = rowYs
+                .map((y, idx) => ({
+                  idx,
+                  y,
+                  state: rowStates[idx]?.state ?? 'queued',
+                  hideEndDot: rowStates[idx]?.hideEndDot ?? false
+                }))
+                .sort((a, b) => orderRank[a.state] - orderRank[b.state]);
+
+              const strokeFor = (st: FiberRowState) => {
+                if (st === 'running') return '#bae6fd';
+                if (st === 'completed') return '#34d399';
+                if (st === 'failed') return '#fb7185';
+                if (st === 'warning') return '#fbbf24';
+                return '#e2e8f0';
+              };
+              const dotFillFor = (st: FiberRowState) => {
+                if (st === 'running') return '#0ea5e9';
+                if (st === 'completed') return '#10b981';
+                if (st === 'failed') return '#f43f5e';
+                if (st === 'warning') return '#f59e0b';
+                return '#cbd5e1';
+              };
+              const junctionFill =
+                hubState === 'running'
+                  ? '#0ea5e9'
+                  : hubState === 'failed'
+                    ? '#f43f5e'
+                    : hubState === 'warning'
+                      ? '#f59e0b'
+                      : '#10b981';
+
+              return (
+                <svg
+                  aria-hidden="true"
+                  width={branchWidth}
+                  height={height}
+                  viewBox={`0 0 ${branchWidth} ${height}`}
+                  className="pointer-events-none absolute top-0 left-0 z-10 hidden overflow-visible sm:block"
+                >
+                  <defs>
+                    <linearGradient
+                      id={`fiber-grad-${fiberSvgId}`}
+                      x1="0"
+                      y1="0"
+                      x2="1"
+                      y2="1"
+                    >
+                      <stop offset="0%" stopColor="#38bdf8" />
+                      <stop offset="55%" stopColor="#6366f1" />
+                      <stop offset="100%" stopColor="#22d3ee" />
+                    </linearGradient>
+                  </defs>
+
+                  {branches.map((b) => {
+                    const dy = b.y - trunkY;
+                    const absDy = Math.abs(dy);
+                    const d =
+                      absDy < 4
+                        ? `M 0 ${trunkY} H ${branchWidth}`
+                        : (() => {
+                            const dir = dy > 0 ? 1 : -1;
+                            const r = Math.min(12, absDy / 2, branchWidth * 0.36);
+                            return `M 0 ${trunkY} V ${b.y - dir * r} Q 0 ${b.y} ${r} ${b.y} H ${branchWidth}`;
+                          })();
+                    const isRunning = b.state === 'running';
+                    const isQueued = b.state === 'queued';
+                    return (
+                      <g key={`fiber-branch-${b.idx}`}>
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke={strokeFor(b.state)}
+                          strokeWidth={isRunning ? 1.75 : isQueued ? 1.3 : 1.6}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeDasharray={isQueued ? '3 4' : undefined}
                         />
-                      </div>
-                      <div className="absolute inset-x-0 bottom-0 h-1/2 overflow-hidden">
-                        <span className="phasor-delegation-spine-pulse-half-down absolute inset-x-0 top-0 h-[44%] rounded-full" />
-                        <span
-                          style={{ animationDelay: '0.78s' }}
-                          className="phasor-delegation-spine-pulse-half-down absolute inset-x-0 top-0 h-[36%] rounded-full opacity-80"
-                        />
-                      </div>
-                    </>
+                        {isRunning && (
+                          <>
+                            <path
+                              d={d}
+                              fill="none"
+                              stroke={`url(#fiber-grad-${fiberSvgId})`}
+                              strokeWidth={2.2}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              pathLength={100}
+                              className="phasor-fiber-comet"
+                            />
+                            <path
+                              d={d}
+                              fill="none"
+                              stroke="#ffffff"
+                              strokeWidth={0.9}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              pathLength={100}
+                              opacity={0.92}
+                              className="phasor-fiber-comet"
+                            />
+                          </>
+                        )}
+                      </g>
+                    );
+                  })}
+
+                  {/* Terminal micro-dots at card entry */}
+                  {branches.map((b) => (
+                    <circle
+                      key={`fiber-dot-${b.idx}`}
+                      cx={branchWidth - 1.5}
+                      cy={b.y}
+                      r={b.state === 'running' ? 2.9 : b.state === 'queued' ? 2.1 : 2.5}
+                      fill={dotFillFor(b.state)}
+                      stroke={b.state === 'queued' ? 'none' : '#ffffff'}
+                      strokeWidth={1.25}
+                      className={b.hideEndDot ? 'lg:hidden' : undefined}
+                    />
                   ))}
-              </div>
-            )}
+
+                  {/* Trunk-to-spine junction micro-dot */}
+                  <circle
+                    cx={0}
+                    cy={trunkY}
+                    r={2.7}
+                    fill={junctionFill}
+                    stroke="#ffffff"
+                    strokeWidth={1.25}
+                  />
+                </svg>
+              );
+            })()}
 
             {isDagGroup
               ? dagStages.map((stage, stagePos) => {
@@ -1895,56 +2050,38 @@ export function DelegationGroupCard({
 
                   const isCenteredSingle = stage.items.length === 1 && hasParallelDagStage;
                   const stageRailLineClass = stageRunning
-                    ? 'h-[2.5px] bg-gradient-to-r from-emerald-200/90 via-sky-300/95 to-violet-300/90 shadow-[0_0_8px_rgba(14,165,233,0.4)]'
+                    ? 'h-[1.75px] bg-sky-200/90'
                     : stageCompleted
-                      ? 'h-[2px] bg-gradient-to-r from-sky-200/75 to-emerald-200/80'
+                      ? 'h-[1.6px] bg-emerald-400/85'
                       : stageFailed
-                        ? 'h-[2px] bg-rose-200/85'
+                        ? 'h-[1.6px] bg-rose-400/85'
                         : stageWarning
-                          ? 'h-[2px] bg-amber-200/85'
-                          : 'h-[2px] bg-slate-200/85';
+                          ? 'h-[1.6px] bg-amber-400/85'
+                          : 'h-[1.3px] bg-slate-200/90';
                   const stageRailDotClass = stageRunning
-                    ? 'bg-sky-400 shadow-[0_0_9px_rgba(14,165,233,0.95)] phasor-orb-pulse'
+                    ? 'bg-sky-500 ring-[1.5px] ring-white'
                     : stageCompleted
-                      ? 'bg-emerald-400/80'
+                      ? 'bg-emerald-500 ring-[1.5px] ring-white'
                       : stageFailed
-                        ? 'bg-rose-400/90'
+                        ? 'bg-rose-500 ring-[1.5px] ring-white'
                         : stageWarning
-                          ? 'bg-amber-400/85'
-                          : 'bg-slate-300/90';
+                          ? 'bg-amber-500 ring-[1.5px] ring-white'
+                          : 'bg-slate-300';
 
                   return (
                     <div key={`dag-stage-${stage.stageIndex}`} className="flex flex-col">
                       <div
-                        ref={isFirstStage ? firstRowRef : isLastStage ? lastRowRef : undefined}
+                        ref={(el) => {
+                          rowRefs.current[stagePos] = el;
+                        }}
                         className="relative flex items-stretch"
                       >
-                        {/* Horizontal branch rail from vertical spine to this stage */}
-                        <div className="relative hidden w-12 shrink-0 items-center sm:flex md:w-16">
-                          {stageRunning && (
-                            <span
-                              aria-hidden="true"
-                              className="pointer-events-none absolute left-0 z-10 h-2 w-2 -translate-x-1/2 rounded-full bg-sky-400 shadow-[0_0_8px_rgba(14,165,233,0.95)]"
-                            />
-                          )}
-                          <div
-                            className={`relative w-full overflow-hidden ${
-                              isCenteredSingle ? 'lg:rounded-none rounded-r-full' : 'rounded-r-full'
-                            } ${stageRailLineClass}`}
-                          >
-                            {stageRunning && (
-                              <>
-                                <span className="phasor-delegation-wire-pulse absolute inset-y-0 left-0 w-[46%] rounded-full" />
-                                <span className="phasor-delegation-wire-pulse phasor-delegation-wire-pulse-delayed absolute inset-y-0 left-0 w-[34%] rounded-full opacity-80" />
-                              </>
-                            )}
-                          </div>
-                          <span
-                            className={`pointer-events-none absolute right-0 h-2 w-2 translate-x-1/2 rounded-full transition-all ${
-                              isCenteredSingle ? 'lg:hidden' : ''
-                            } ${stageRailDotClass}`}
-                          />
-                        </div>
+                        {/* Gutter spacer for unified SVG Precision Fiber branch */}
+                        <div
+                          ref={isFirstStage ? gutterRef : undefined}
+                          className="hidden w-12 shrink-0 sm:block md:w-16"
+                          aria-hidden="true"
+                        />
 
                         <div className="min-w-0 flex-1">
                           {stage.items.length === 1 ? (
@@ -1994,7 +2131,7 @@ export function DelegationGroupCard({
                                       )}
                                     </div>
                                     <span
-                                      className={`pointer-events-none absolute right-0 h-2 w-2 translate-x-1/2 rounded-full transition-all ${stageRailDotClass}`}
+                                      className={`pointer-events-none absolute right-0 h-1.5 w-1.5 translate-x-1/2 rounded-full transition-all ${stageRailDotClass}`}
                                     />
                                   </div>
                                   {singleCard}
@@ -2086,53 +2223,19 @@ export function DelegationGroupCard({
                   return (
                     <div key={entry.runId} className="flex flex-col">
                       <div
-                        ref={isFirst ? firstRowRef : isLast ? lastRowRef : undefined}
+                        ref={(el) => {
+                          rowRefs.current[idx] = el;
+                        }}
                         data-node-id={entry.delegationNode.id}
                         data-run-id={entry.runId}
                         className={`relative flex items-stretch ${isSequential ? '' : 'py-1.5'}`}
                       >
-                        {/* Horizontal branch rail from vertical spine to delegated card */}
-                        <div className="relative hidden w-12 shrink-0 items-center sm:flex md:w-16">
-                          {entryRunning && (
-                            <span
-                              aria-hidden="true"
-                              className="pointer-events-none absolute left-0 z-10 h-2 w-2 -translate-x-1/2 rounded-full bg-sky-400 shadow-[0_0_8px_rgba(14,165,233,0.95)]"
-                            />
-                          )}
-                          <div
-                            className={`relative w-full overflow-hidden rounded-r-full ${
-                              entryRunning
-                                ? 'h-[2.5px] bg-gradient-to-r from-emerald-200/90 via-sky-300/95 to-violet-300/90 shadow-[0_0_8px_rgba(14,165,233,0.4)]'
-                                : entryCompleted
-                                  ? 'h-[2px] bg-gradient-to-r from-sky-200/75 to-emerald-200/80'
-                                  : entryFailed
-                                    ? 'h-[2px] bg-rose-200/85'
-                                    : entryWarning
-                                      ? 'h-[2px] bg-amber-200/85'
-                                      : 'h-[2px] bg-slate-200/85'
-                            }`}
-                          >
-                            {entryRunning && (
-                              <>
-                                <span className="phasor-delegation-wire-pulse absolute inset-y-0 left-0 w-[46%] rounded-full" />
-                                <span className="phasor-delegation-wire-pulse phasor-delegation-wire-pulse-delayed absolute inset-y-0 left-0 w-[34%] rounded-full opacity-80" />
-                              </>
-                            )}
-                          </div>
-                          <span
-                            className={`pointer-events-none absolute right-0 h-2 w-2 translate-x-1/2 rounded-full transition-all ${
-                              entryRunning
-                                ? 'bg-sky-400 shadow-[0_0_9px_rgba(14,165,233,0.95)] phasor-orb-pulse'
-                                : entryCompleted
-                                  ? 'bg-emerald-400/80'
-                                  : entryFailed
-                                    ? 'bg-rose-400/90'
-                                    : entryWarning
-                                      ? 'bg-amber-400/85'
-                                      : 'bg-slate-300/90'
-                            }`}
-                          />
-                        </div>
+                        {/* Gutter spacer for unified SVG Precision Fiber branch */}
+                        <div
+                          ref={isFirst ? gutterRef : undefined}
+                          className="hidden w-12 shrink-0 sm:block md:w-16"
+                          aria-hidden="true"
+                        />
 
                         <div className="min-w-0 flex-1">
                           <DelegatedAgentCard

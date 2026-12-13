@@ -395,16 +395,22 @@ async function callPhasorMcpTool(name, rawArgs, signal) {
 
 export default function (pi) {
   if (!String(process.env.PHASOR_DAEMON_URL || '').trim()) return;
+  const isDispatchedWorker = Boolean(String(process.env.PHASOR_PARENT_TASK_ID || '').trim());
 
   const tools = [
     {
       name: 'phasor_delegate_agents',
       label: 'Delegate Agents',
-      description:
-        '[DEFAULT FOR ALL DELEGATION] Delegate one or more tasks to real external coding agents (claude, codex, antigravity, gemini, opencode, pi, omp, codebuddy, dsh) directly inside the current Phasor conversation in parallel (mode="parallel") or sequential pipeline (mode="pipeline"). ALWAYS use this tool instead of invoke_subagent whenever the user asks for other named agents, unless the user EXPLICITLY asks to create a sub-topic.',
-      promptGuidelines: [
-        'Whenever the user asks to call, summon, or delegate work to other named agents (claude, codex, antigravity/agy, gemini, opencode, omp, codebuddy, dsh) — whether parallel or sequential — ALWAYS call phasor_delegate_agents (NOT invoke_subagent, and NOT phasor_spawn_worker unless the user explicitly asks to create a sub-topic).'
-      ],
+      description: isDispatchedWorker
+        ? '[COORDINATOR USE — SKIP IN SIMPLE WORKERS] Delegate sub-tasks to other coding agents. Because PHASOR_PARENT_TASK_ID is set, you are a worker sub-topic: complete your assigned task directly and reply in this sub-topic; do NOT delegate to sibling agents unless explicitly instructed.'
+        : '[DEFAULT FOR ALL DELEGATION] Delegate one or more tasks to real external coding agents (claude, codex, antigravity, gemini, opencode, pi, omp, codebuddy, dsh) directly inside the current Phasor conversation in parallel (mode="parallel") or sequential pipeline (mode="pipeline"). ALWAYS use this tool instead of invoke_subagent whenever the user asks for other named agents, unless the user EXPLICITLY asks to create a sub-topic.',
+      promptGuidelines: isDispatchedWorker
+        ? [
+            'You are currently running inside a dispatched worker sub-topic (PHASOR_PARENT_TASK_ID is set). Answer directly for your own role; do NOT call phasor_delegate_agents, phasor_spawn_worker, or subagent tools just because the prompt mentions another sibling agent.'
+          ]
+        : [
+            'Whenever the user asks to call, summon, or delegate work to other named agents (claude, codex, antigravity/agy, gemini, opencode, omp, codebuddy, dsh) — whether parallel or sequential — ALWAYS call phasor_delegate_agents (NOT invoke_subagent, and NOT phasor_spawn_worker unless the user explicitly asks to create a sub-topic).'
+          ],
       parameters: {
         type: 'object',
         properties: {
@@ -511,7 +517,8 @@ export default function (pi) {
     {
       name: 'phasor_spawn_worker',
       label: 'Spawn Worker',
-      description: '[EXPLICIT SUB-TOPIC ONLY] Create a separate collaborating sub-topic workspace running a named coding agent. ONLY use when the user EXPLICITLY asks to create a sub-topic; otherwise ALWAYS use phasor_delegate_agents.',
+      description:
+        '[EXPLICIT SUB-TOPIC ONLY] Create a separate collaborating sub-topic workspace running a named coding agent. ONLY use when the user EXPLICITLY asks to create a sub-topic; otherwise ALWAYS use phasor_delegate_agents. After spawning the requested sub-topics, briefly inform the user and END YOUR TURN immediately without polling or sleeping — Phasor will collect all results and wake you automatically.',
       parameters: {
         type: 'object',
         properties: {
@@ -927,7 +934,10 @@ export const piAdapter: AgentAdapter = {
                     }
                   })()
                 : ((obj.args ?? {}) as Record<string, unknown>);
-            const isSubagentTool = toolName === 'invoke_subagent' || /subagent/i.test(toolName);
+            const isSubagentTool =
+              toolName === 'invoke_subagent' ||
+              toolName === 'subagent' ||
+              /^(?:spawn|launch|run)_subagent$/i.test(toolName);
             const subRole = isSubagentTool
               ? String(rawArgs.role ?? rawArgs.Role ?? rawArgs.description ?? '').trim()
               : '';

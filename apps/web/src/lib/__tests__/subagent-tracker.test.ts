@@ -85,7 +85,7 @@ describe('subagent-tracker', () => {
     expect(summarizeLatestAgentActivity(nodes, false)).toBe('Running run_command');
   });
 
-  it('tracks Claude Code Task/Agent and Phasor spawn_worker subagents', () => {
+  it('tracks Claude Code Task/Agent subagents and ignores Phasor sub-topic spawn_worker & subagent_supervisor calls', () => {
     const nodes: EventNode[] = [
       mkNode({
         id: 't1',
@@ -112,15 +112,20 @@ describe('subagent-tracker', () => {
             prompt: 'Review daemon REST routes'
           }
         })
+      }),
+      mkNode({
+        id: 't3',
+        type: 'tool_call',
+        title: 'Pi Tool: subagent_supervisor',
+        meta: { toolName: 'subagent_supervisor', stepType: 'subagent', toolCallId: 'tc-3' },
+        content: JSON.stringify({ role: 'Subagent', prompt: '' })
       })
     ];
 
     const workers = extractSubagentWorkers(nodes, false);
-    expect(workers.length).toBe(2);
+    expect(workers.length).toBe(1);
     expect(workers[0].role).toBe('Explore auth module');
     expect(workers[0].typeName).toBe('Explore');
-    expect(workers[1].role).toBe('Backend API Reviewer');
-    expect(workers[1].typeName).toBe('codex');
   });
 
   it('ignores nested parentToolUseId child events and marks Pi/DSH/OpenCode workers done on tool_result', () => {

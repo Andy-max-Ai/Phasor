@@ -515,9 +515,9 @@ describe('Agent onboarding gap coverage (Codex/Pi workbench & error classificati
       }
     ]);
     expect(args.slice(0, 2)).toEqual(['-c', 'mcp_servers={}']);
-    expect(args).toContain('mcp_servers.phasor_workbench.command="C:\\\\Program Files\\\\node\\\\node.exe"');
-    expect(args).toContain('mcp_servers.phasor_workbench.args=["D:\\\\Phasor\\\\apps\\\\daemon\\\\dist\\\\mcp-stdio.js"]');
-    expect(args).toContain('mcp_servers.phasor_workbench.env.PHASOR_TASK_ID="task-1"');
+    expect(args).toContain('mcp_servers.phasor-workbench.command="C:\\\\Program Files\\\\node\\\\node.exe"');
+    expect(args).toContain('mcp_servers.phasor-workbench.args=["D:\\\\Phasor\\\\apps\\\\daemon\\\\dist\\\\mcp-stdio.js"]');
+    expect(args).toContain('mcp_servers.phasor-workbench.env.PHASOR_TASK_ID="task-1"');
     expect(args.some((a) => a.includes('BAD-KEY'))).toBe(false);
   });
 

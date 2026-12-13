@@ -172,14 +172,17 @@ ${readyList || '- `simulator` (Phasor Simulator)'}
 4. **Spawning a Sub-Topic Worker (ONLY when explicitly requested by the user)**:
    - **Preferred (MCP)**: \`phasor_spawn_worker({ parentTaskId: "$PHASOR_TASK_ID", title: "promo-tests", agentId: "codex", worktreeMode: "shared_parent", prompt: "..." })\` (use \`worktreeMode: "isolated"\` if the user also asks for an isolated branch/worktree).
    - **Fallback (HTTP)**: \`POST ${params.daemonUrl}/api/tasks/$PHASOR_TASK_ID/workers\` — on Windows PowerShell always build the JSON body with \`@{ ... } | ConvertTo-Json -Depth 6\`.
+   - **End your turn immediately**: After calling \`phasor_spawn_worker\` for all requested sub-topics, briefly tell the user which sub-topics were created and **end your turn immediately** — do NOT poll \`phasor_list_workers\`, inspect status, or sleep in shell commands. Phasor automatically collects each sub-topic's full reply and wakes you once all workers finish.
+   - **Keep worker prompts self-contained**: Address each worker's prompt only to that agent's own task; do NOT instruct a worker to message or delegate to another sibling agent directly.
    - **Merging isolated worker branches**: Once an isolated worker finishes, review its changes and merge its branch back via \`POST ${params.daemonUrl}/api/tasks/<workerTaskId>/merge-back\` or \`git merge --no-ff <workerBranch>\`.
 5. **Automatic reporting & final synthesis**:
    Phasor automatically collects every worker's complete multi-message output and wakes you once the batch completes so you can cross-check findings and deliver a unified final report to the user.
 
 ## Dispatched Worker Obligations
 - If \`PHASOR_PARENT_TASK_ID\` is set, you are a worker spawned by a coordinator.
-- Stay strictly within your assigned scope and avoid editing files owned by sibling workers.
-- Finish with a concise summary of what you changed, tests run, and any remaining risks so the coordinator receives a clean report.
+- Complete your assigned task directly for your own agent role and stay strictly within your assigned scope; avoid editing files owned by sibling workers.
+- Do NOT call \`phasor_delegate_agents\`, \`phasor_spawn_worker\`, or internal subagent/supervisor tools just because your prompt mentions another sibling agent or the coordinator, unless explicitly asked to perform nested delegation.
+- Finish with a concise summary of your answer or changes so the coordinator receives a clean report.
 `;
 }
 

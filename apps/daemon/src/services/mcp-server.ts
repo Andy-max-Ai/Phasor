@@ -585,7 +585,7 @@ export const PHASOR_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'phasor_delegate_agents',
     description:
-      '[DEFAULT FOR ALL DELEGATION] Delegate one or more focused sub-tasks to other agents directly inside the current Phasor conversation — supporting single dispatch, parallel fan-out (mode="parallel"), sequential chaining (mode="pipeline"), or staged fan-out/fan-in & diamond convergence (mode="dag" with task id + dependsOn). ALWAYS use this tool by default for both natural-language and @agent delegation requests unless the user EXPLICITLY asks to create a sub-topic. Renders inline delegation cards, delivers each worker\'s complete report as a collapsible result card, lets the user inspect full execution steps or continue chatting in the detail drawer, and automatically wakes you once all workers finish.',
+      '[DEFAULT FOR ALL DELEGATION — SINGLE-CALL DISPATCH RULE] Delegate one or more focused sub-tasks to other agents directly inside the current Phasor conversation in ONE single call: parallel fan-out (mode="parallel"), sequential chaining (mode="pipeline"), staged fan-out/fan-in & diamond convergence (mode="dag" with task id + dependsOn), or bounded critic revision cycle (mode="loop"). CRITICAL: NEVER split a multi-stage or multi-step workflow (e.g. serial A->B->C, parallel-then-serial [A||B]->C, serial-then-parallel A->[B||C], or implement<->review loop) across multiple turns or separate calls! ALWAYS include ALL requested agents and downstream stages in ONE phasor_delegate_agents call using mode="pipeline", mode="dag" (with id + dependsOn), or mode="loop" so Phasor executes the complete graph automatically and wakes you once everything finishes.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -597,7 +597,7 @@ export const PHASOR_MCP_TOOLS: McpToolDefinition[] = [
           type: 'string',
           enum: ['parallel', 'pipeline', 'dag', 'loop'],
           description:
-            'Dispatch mode (EXPLICIT USER DIRECTIVE ALWAYS TAKES PRECEDENCE — strictly obey if the user specifies parallel, serial/pipeline, staged fan-out/fan-in dag, or bounded critic loop; only decide autonomously when unspecified): "parallel" runs all tasks concurrently; "pipeline" runs tasks strictly one-by-one in a single call; "dag" supports staged fan-out/fan-in and diamond workflows ([A || B] -> C or A -> [B || C] -> D) via task id + dependsOn; "loop" runs a bounded implement<->review/test critic cycle (default maxRounds=3, stops on VERDICT: PASS or maxRounds).'
+            'Dispatch mode (EXPLICIT USER DIRECTIVE ALWAYS TAKES PRECEDENCE — ALWAYS put ALL stages/agents into ONE call, NEVER split into multiple turns): "parallel" runs all independent tasks concurrently; "pipeline" runs all ordered tasks strictly one-by-one in a single call; "dag" runs staged fan-out/fan-in & diamond graphs ([A || B] -> C or A -> [B || C] -> D) in ONE call via task id + dependsOn (for parallel-then-serial [A || B] -> C, include A, B, and C together with C.dependsOn=["a","b"] instead of calling parallel first!); "loop" runs a bounded implement<->review/test critic cycle in ONE call (default maxRounds=3, stops on VERDICT: PASS or maxRounds).'
         },
         maxRounds: {
           type: 'number',

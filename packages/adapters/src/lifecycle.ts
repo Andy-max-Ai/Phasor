@@ -286,7 +286,7 @@ function decodeJwtPayload(jwt?: string): Record<string, unknown> | null {
   }
 }
 
-const DSH_RUNNER_VERSION = '0.9.0';
+const DSH_RUNNER_VERSION = '0.9.1';
 
 export function ensureManagedDshRunner(): void {
   const runnerPath = path.join(os.homedir(), '.phasor', 'bin', 'dsh-runner.cjs');
@@ -417,26 +417,44 @@ function buildDshTools(allowSubagent) {
         function: {
           name: 'phasor_delegate_agents',
           description:
-            '[DEFAULT FOR ALL CROSS-AGENT DELEGATION] Dispatch real external coding agents (claude, codex, antigravity, gemini, opencode, pi, omp, codebuddy, dsh) inside the current Phasor conversation in parallel (mode="parallel") or sequential pipeline (mode="pipeline"). ALWAYS call this tool whenever the user asks to summon, call, or delegate to other named agents — NEVER simulate other agents with invoke_subagent!',
+            '[DEFAULT FOR ALL CROSS-AGENT DELEGATION — SINGLE-CALL DISPATCH RULE] Dispatch real external coding agents (claude, codex, antigravity, gemini, opencode, pi, omp, codebuddy, dsh) inside the current Phasor conversation in ONE single call: parallel (mode="parallel"), sequential pipeline (mode="pipeline"), staged fan-out/fan-in & diamond DAG (mode="dag" with task id + dependsOn), or bounded critic revision loop (mode="loop" with maxRounds). CRITICAL: NEVER split a multi-step or multi-stage request (e.g. parallel-then-serial [A||B]->C, serial-then-parallel A->[B||C], serial A->B->C, or implement<->review loop) across multiple turns! Put ALL upstream and downstream agents together in ONE phasor_delegate_agents call — NEVER simulate other agents with invoke_subagent!',
           parameters: {
             type: 'object',
             properties: {
               mode: {
                 type: 'string',
-                enum: ['parallel', 'pipeline'],
-                description: '"parallel" runs all agents simultaneously; "pipeline" chains them sequentially one by one.'
+                enum: ['parallel', 'pipeline', 'dag', 'loop'],
+                description:
+                  '"parallel" runs independent tasks concurrently; "pipeline" runs ordered tasks sequentially in ONE call; "dag" runs staged fan-out/fan-in ([A||B]->C or A->[B||C]) in ONE call via task id + dependsOn; "loop" runs a bounded worker<->critic revision cycle in ONE call.'
+              },
+              maxRounds: {
+                type: 'number',
+                description: 'Optional max rounds (1-5, default 3) when mode="loop"'
               },
               summary: { type: 'string', description: 'Short summary of this delegation batch' },
+              rationale: {
+                type: 'string',
+                description: 'Short 1-sentence reason for choosing this dispatch mode/topology'
+              },
               tasks: {
                 type: 'array',
                 items: {
                   type: 'object',
                   properties: {
+                    id: {
+                      type: 'string',
+                      description: 'Short step ID referenced by downstream tasks in dependsOn when mode="dag"'
+                    },
                     agent: {
                       type: 'string',
                       description: 'Target agent ID: claude, codex, antigravity, gemini, opencode, pi, omp, codebuddy, dsh'
                     },
                     prompt: { type: 'string', description: 'Self-contained instruction for this agent' },
+                    dependsOn: {
+                      type: 'array',
+                      items: { type: 'string' },
+                      description: 'Upstream task id/ref values that must finish before this task starts (mode="dag")'
+                    },
                     capability: { type: 'string', enum: ['readOnly', 'write'] },
                     ref: { type: 'string', description: 'Short step label' }
                   },

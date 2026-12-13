@@ -371,7 +371,7 @@ function renderProseBlock(
     pushElement(
       <blockquote
         key={`bq-${elements.length}-${containerStack.length}`}
-        className="my-2 rounded-r-xl border-l-3 border-sky-300 bg-sky-50/40 py-1.5 pr-3 pl-3 text-[13px] leading-relaxed text-slate-600"
+        className="my-2 rounded-r-xl border-l-3 border-slate-300 bg-slate-100/60 py-1.5 pr-3 pl-3 text-[13px] leading-relaxed text-slate-600"
       >
         {quoteBuffer.map((q, idx) => (
           <Fragment key={idx}>

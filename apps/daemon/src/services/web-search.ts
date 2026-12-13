@@ -11,26 +11,53 @@ import type {
 const DEFAULT_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
+const NAMED_HTML_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  ensp: ' ',
+  emsp: ' ',
+  thinsp: ' ',
+  middot: '·',
+  bull: '•',
+  ndash: '–',
+  mdash: '—',
+  hellip: '…',
+  lsquo: '‘',
+  rsquo: '’',
+  ldquo: '“',
+  rdquo: '”',
+  deg: '°',
+  copy: '©',
+  reg: '®',
+  trade: '™',
+  times: '×',
+  divide: '÷'
+};
+
 export function decodeHtmlEntities(raw: string): string {
-  return raw
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
-      const code = Number.parseInt(hex, 16);
+  return raw.replace(/&([a-z]+|#x[0-9a-f]+|#\d+);/gi, (match, token: string) => {
+    const lower = token.toLowerCase();
+    if (lower in NAMED_HTML_ENTITIES) {
+      return NAMED_HTML_ENTITIES[lower];
+    }
+    if (lower.startsWith('#x')) {
+      const code = Number.parseInt(lower.slice(2), 16);
       return Number.isFinite(code) && code >= 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
         ? String.fromCodePoint(code)
         : '';
-    })
-    .replace(/&#(\d+);/g, (_, dec) => {
-      const code = Number.parseInt(dec, 10);
+    }
+    if (lower.startsWith('#')) {
+      const code = Number.parseInt(lower.slice(1), 10);
       return Number.isFinite(code) && code >= 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
         ? String.fromCodePoint(code)
         : '';
-    });
+    }
+    return match;
+  });
 }
 
 export function stripHtmlTags(html: string): string {
@@ -346,10 +373,18 @@ async function searchBing(
   maxResults: number,
   timeoutMs: number
 ): Promise<{ results: WebSearchResultItem[] }> {
-  const endpoints = [
-    `https://www.bing.com/search?q=${encodeURIComponent(query)}&count=${Math.min(20, maxResults + 4)}`,
-    `https://cn.bing.com/search?q=${encodeURIComponent(query)}&count=${Math.min(20, maxResults + 4)}`
-  ];
+  const count = Math.min(20, maxResults + 4);
+  const encodedQuery = encodeURIComponent(query);
+  const hasCjk = /[\u3400-\u9fff]/.test(query);
+  const endpoints = hasCjk
+    ? [
+        `https://cn.bing.com/search?q=${encodedQuery}&count=${count}&mkt=zh-CN&setlang=zh-CN`,
+        `https://www.bing.com/search?q=${encodedQuery}&count=${count}`
+      ]
+    : [
+        `https://www.bing.com/search?q=${encodedQuery}&count=${count}`,
+        `https://cn.bing.com/search?q=${encodedQuery}&count=${count}`
+      ];
   let lastError = 'Bing search returned no results';
   for (const url of endpoints) {
     try {

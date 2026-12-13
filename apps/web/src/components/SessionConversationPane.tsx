@@ -2402,6 +2402,19 @@ export function SessionConversationPane({
   const pendingApproval = approvals.find((a) => a.taskId === task.id);
   const pendingQuestion = questions.find((q) => q.taskId === task.id && q.status === 'pending');
 
+  useEffect(() => {
+    if (variant === 'canvas' || !task.parentTaskId) return;
+    const missingIds = [
+      task.parentTaskId,
+      ...tasks
+        .filter((ct) => ct.parentTaskId === task.parentTaskId && !ct.archived && ct.id !== task.id)
+        .map((ct) => ct.id)
+    ].filter((id) => !(id in nodesByTask));
+    if (missingIds.length > 0) {
+      void hydrateTasks(missingIds);
+    }
+  }, [variant, task.id, task.parentTaskId, tasks, nodesByTask, hydrateTasks]);
+
   const [showHandoverLocal, setShowHandoverLocal] = useState(false);
   const showHandover = showHandoverExternal ?? showHandoverLocal;
   const setShowHandover = (open: boolean) => {
@@ -2724,13 +2737,21 @@ export function SessionConversationPane({
 
       {/* Dispatched / Sub-Topic Agents Live Panel */}
       {(() => {
-        const childTasks = tasks.filter((ct) => ct.parentTaskId === task.id);
+        const coordinatorTask =
+          !isCanvas && task.parentTaskId
+            ? (tasks.find((t) => t.id === task.parentTaskId && !t.archived) ?? null)
+            : null;
+        const rootId = coordinatorTask?.id ?? task.id;
+        const childTasks = tasks.filter((ct) => ct.parentTaskId === rootId && !ct.archived);
         return (
           <DispatchedAgentsBanner
+            coordinatorTask={coordinatorTask}
+            currentTaskId={task.id}
             childTasks={childTasks}
             runsByTask={runsByTask}
             nodesByTask={nodesByTask}
             onSelectTask={(id) => {
+              if (id === task.id) return;
               void hydrateTasks([id]);
               void selectTask(id);
             }}

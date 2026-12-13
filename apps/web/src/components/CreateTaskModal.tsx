@@ -1,7 +1,7 @@
 import type { AgentId, TaskPriority } from '@phasor/protocol';
 import { FolderGit2, FolderOpen, FolderTree, GitBranch, Globe, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, pickLocalFolder } from '../api';
 import { useI18n } from '../i18n';
 import { resolveAgentSelectionDefaults } from '../lib/agent-defaults';
@@ -41,19 +41,33 @@ export function CreateTaskModal() {
   const [submitting, setSubmitting] = useState(false);
   const [pickingFolder, setPickingFolder] = useState(false);
   const [showFolderBrowser, setShowFolderBrowser] = useState(false);
+  const initializedOnOpenRef = useRef(false);
+  const agentInitializedRef = useRef(false);
+  const userPickedAgentRef = useRef(false);
 
+  // Initialize modal defaults strictly ONCE per open transition so background task/agent WS updates
+  // never overwrite the user's selected Agent, repoPath, worktree toggle, or preview URL.
   useEffect(() => {
-    if (!showCreateModal) return;
-    setUseWorktree(settings.git.defaultUseWorktree);
-    const activeTask = tasks.find((item) => item.id === selectedTaskId);
+    if (!showCreateModal) {
+      initializedOnOpenRef.current = false;
+      agentInitializedRef.current = false;
+      userPickedAgentRef.current = false;
+      return;
+    }
+    if (initializedOnOpenRef.current) return;
+    initializedOnOpenRef.current = true;
+
+    const snapshot = usePhasorStore.getState();
+    setUseWorktree(snapshot.settings.git.defaultUseWorktree);
+    const activeTask = snapshot.tasks.find((item) => item.id === snapshot.selectedTaskId);
     const nextRepo =
-      createModalDefaultRepo?.trim() ||
+      snapshot.createModalDefaultRepo?.trim() ||
       activeTask?.repoPath?.trim() ||
-      settings.projects[0]?.repoPath?.trim() ||
+      snapshot.settings.projects[0]?.repoPath?.trim() ||
       'D:\\Phasor';
     setRepoPath(nextRepo);
 
-    const matchedSaved = settings.projects.find(
+    const matchedSaved = snapshot.settings.projects.find(
       (p) => p.repoPath.replace(/\\/g, '/').toLowerCase() === nextRepo.replace(/\\/g, '/').toLowerCase()
     );
     if (matchedSaved?.defaultPreviewUrl) {
@@ -61,9 +75,24 @@ export function CreateTaskModal() {
     }
     if (matchedSaved?.defaultAgentId) {
       setAgentId(matchedSaved.defaultAgentId);
+      agentInitializedRef.current = true;
       return;
     }
 
+    if (snapshot.agents.length === 0) return;
+    const preferred =
+      snapshot.agents.find((a) => a.mode === 'cli' && a.authStatus === 'ready') ??
+      snapshot.agents.find((a) => a.available) ??
+      snapshot.agents[0];
+    if (preferred) {
+      setAgentId(preferred.id);
+      agentInitializedRef.current = true;
+    }
+  }, [showCreateModal]);
+
+  // One-shot fallback only if the modal opened before `agents` finished loading initially
+  useEffect(() => {
+    if (!showCreateModal || agentInitializedRef.current || userPickedAgentRef.current) return;
     if (agents.length === 0) return;
     const preferred =
       agents.find((a) => a.mode === 'cli' && a.authStatus === 'ready') ??
@@ -71,8 +100,9 @@ export function CreateTaskModal() {
       agents[0];
     if (preferred) {
       setAgentId(preferred.id);
+      agentInitializedRef.current = true;
     }
-  }, [showCreateModal, createModalDefaultRepo, selectedTaskId, tasks, agents, settings.git.defaultUseWorktree, settings.projects]);
+  }, [showCreateModal, agents]);
 
   useEffect(() => {
     if (!showCreateModal || !repoPath.trim()) return;
@@ -284,7 +314,11 @@ export function CreateTaskModal() {
                       onClick={() => {
                         setRepoPath(proj.repoPath);
                         if (proj.defaultPreviewUrl) setPreviewUrl(proj.defaultPreviewUrl);
-                        if (proj.defaultAgentId) setAgentId(proj.defaultAgentId);
+                        if (proj.defaultAgentId) {
+                          userPickedAgentRef.current = true;
+                          agentInitializedRef.current = true;
+                          setAgentId(proj.defaultAgentId);
+                        }
                       }}
                       className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
                         repoPath.replace(/\\/g, '/').toLowerCase() ===
@@ -402,7 +436,11 @@ export function CreateTaskModal() {
                   <button
                     key={a.id}
                     type="button"
-                    onClick={() => setAgentId(a.id)}
+                    onClick={() => {
+                      userPickedAgentRef.current = true;
+                      agentInitializedRef.current = true;
+                      setAgentId(a.id);
+                    }}
                     className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-left transition ${
                       active
                         ? 'border-sky-500 bg-sky-50/70 text-sky-900 shadow-xs'

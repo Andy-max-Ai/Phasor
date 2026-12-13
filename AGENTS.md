@@ -18,7 +18,7 @@ See [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) for the product roadmap and mil
     - `acp-registry.ts` — Canonical ACP tool taxonomy normalizer (`normalizeAcpToolKind`), declarative `createCustomAcpAdapter()` factory, runtime custom ACP registry (`syncCustomAcpAgents`), and curated ACP agent presets.
     - `lifecycle.ts` — One-click CLI installation, SemVer update checking, browser OAuth / device-code login drivers, isolated multi-account credential slots (`~/.phasor/accounts/<agentId>/<profileId>`), and managed `dsh` ACP runner provisioning (`~/.phasor/bin/dsh-runner.cjs`).
     - `discovery.ts` — Live CLI detection, per-profile auth inspection, and lightweight subscription quota probes (5h / weekly windows for Antigravity and Codex).
-    - Built-in harnesses: `antigravity.ts`, `claude.ts`, `codex.ts`, `pi.ts`, `dsh.ts`, `gemini.ts`, `opencode.ts`, `simulator.ts`, registered alongside dynamic custom ACP adapters in `src/index.ts`.
+    - Built-in harnesses: `antigravity.ts`, `claude.ts`, `codex.ts`, `pi.ts`, `dsh.ts`, `gemini.ts`, `opencode.ts`, `codebuddy.ts`, `omp.ts`, `simulator.ts`, registered alongside dynamic custom ACP adapters (e.g. Kimi ACP) in `src/index.ts`.
 - `apps/daemon/` — Standalone Node.js control plane (`Hono` + `ws`). Owns task orchestration, `@agent` delegation, handover execution, worktree scanning, custom ACP agent registration/probing, CLI install/login/update jobs, WebSocket event broadcasting, Windows subprocess console hiding (`hide-windows.ts`), lockfile (`~/.phasor/daemon.json`), and static hosting of `apps/web/dist`.
 - `apps/web/` — Unified React 19 + Vite + Tailwind CSS v4 + Zustand workbench UI shared by both desktop and remote browsers (`Chat`, `Board`, `Canvas`, and the bottom-right 5-in-1 `InspectorPanel` for `Files` / `Git` / `Process Tree` / `Browser` / `Terminal`).
 - `apps/desktop/` — Thin Electron shell. Auto-detects or spawns the detached background daemon via `ELECTRON_RUN_AS_NODE=1` (`daemon-manager.ts`), preserves background runs when the window closes, and enables `<webview>` for live local preview.
@@ -28,7 +28,7 @@ See [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) for the product roadmap and mil
 1. **Protocol-First Contracts**: Define or update all shared data models and WS/REST payloads in `packages/protocol/src/index.ts` first. Because workspace packages consume compiled `.d.ts` files from `@phasor/protocol`, always rebuild `@phasor/protocol` (or run `pnpm build`) before running `pnpm typecheck` after protocol edits.
 2. **Unified ACP Execution Plane & Hybrid Bridge Policy** (see [docs/ACP_STANDARD.md](docs/ACP_STANDARD.md)):
    - Separate the **Execution Plane (Unified ACP)** from the **Lifecycle & Telemetry Plane** (lightweight subscription quota probes, CLI install/update, browser OAuth, and isolated account slots).
-   - **Tier A — Native ACP Direct (`native_acp` / `custom_acp`)**: `antigravity` (`agy acp`), `gemini` (`gemini --acp`), `opencode` (`opencode acp`), `dsh` (`dsh --acp`), and all user-registered custom ACP agents connect directly through `src/transports/acp.ts`.
+   - **Tier A — Native ACP Direct (`native_acp` / `custom_acp`)**: `antigravity` (`agy acp`), `gemini` (`gemini --acp`), `opencode` (`opencode acp`), `codebuddy` (`codebuddy --acp`), `omp` (`omp --acp`), `dsh` (`dsh --acp`), and all user-registered custom ACP agents connect directly through `src/transports/acp.ts`.
    - **Tier B — Hybrid ACP Bridge (`hybrid_bridge`)**: `claude`, `codex`, and `pi` support connecting via external ACP bridge binaries (`claude-code-acp` / `claude-agent-acp` / `codex-acp`) when selected and installed, and otherwise fall back seamlessly to Phasor's built-in drivers while normalizing every tool event with canonical `acpKind` (`normalizeAcpToolKind`), `toolCallId`, and `locations`.
    - **Tier C — Built-in Simulator (`builtin`)**: `simulator` for offline testing and workflow demos.
    - Declare accurate `acpProtocolMode` and `capabilities` (`supportsEffort`, `supportsMode`, `supportsResume`, `supportsFork`, `supportsApproval`, `supportsAcpFallback`, `supportedTransports`) on every adapter so the UI dynamically adapts controls without hardcoding agent-specific branches.
@@ -126,6 +126,63 @@ Whenever integrating a new built-in or first-class Agent into Phasor, complete *
     - Clear conflicting host/provider environment variables (`OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `*_API_KEY`, etc.) when launching official OAuth accounts so stale shell or third-party provider vars never hijack auth; strictly lock subprocess `cwd` to `task.worktreePath`.
 30. **Project Instruction File Alignment**:
     - Document and align the agent's native repository instruction file (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, etc.) with its `/init` slash command and Phasor workspace guidance.
+
+## Historical Integration Pitfalls & Mandatory Regression Guardrails
+
+The rules below distill recurring real-world bugs encountered and fixed across Phasor's historical agent integrations (`antigravity`, `claude`, `codex`, `pi`, `dsh`, `gemini`, `opencode`, `codebuddy`, `omp`, `kimi`). Every new agent onboarding MUST verify against all 7 guardrail groups below before sign-off:
+
+### 1. Built-in MCP Mounting & Environment Forwarding (`phasor-workbench`)
+- **Preserve exact MCP server keys on CLI override (never normalize `-` to `_`)**: When injecting `phasor-workbench` via CLI flags (e.g. Codex TOML `-c mcp_servers.phasor-workbench.*`), keep the exact hyphenated key so it cleanly overrides any static `[mcp_servers.phasor-workbench]` entry in the user's native config (`~/.codex/config.toml`). Renaming it to `phasor_workbench` leaves the static config active as a duplicate server missing live `PHASOR_TASK_ID`, `PHASOR_DAEMON_URL`, `PHASOR_PARENT_TASK_ID`, and `PHASOR_WORKER_DEPTH`.
+- **Forward grouped/namespaced MCP tool schemas across API bridges**: Local provider bridges (such as `openai-responses-bridge.ts`) must recognize and flatten/deduplicate newer CLI tool formats (e.g. OpenAI Responses `type: "namespace"` grouped MCP tools) when forwarding to third-party endpoints that do not natively accept `namespace` tool blocks, and route tool calls/results back cleanly.
+- **Provide a managed workbench extension for CLIs without native stdio MCP**: When a CLI does not consume `--mcp-config` or ACP `mcpServers` natively (e.g. Pi CLI), provision a managed runtime extension (`~/.phasor/pi-extensions/phasor-workbench.mjs`) calling `/api/mcp/rpc` with `X-Phasor-Task-Id`. For CLIs that do support stdio/ACP MCP (`claude`, `codex`, `codebuddy`, `opencode`, `omp`, `dsh`, `antigravity`, `gemini`), verify the launched process actually sees all 47 `phasor-workbench` tools with live `PHASOR_TASK_ID`.
+- **Bypass HTTP proxies for local daemon & bridge traffic**: Always ensure `127.0.0.1` and `localhost` are appended to `NO_PROXY` in subprocess environments so MCP RPC calls (`$PHASOR_DAEMON_URL`) and local provider bridges never fail with proxy errors.
+
+### 2. Built-in Skills Sync, Prompt Priority & Output-Token Safety
+- **Register every agent's native Skills root in BOTH sync registries**: Add the agent's native skills directory to both `TARGET_DIR_SPECS` in `apps/daemon/src/services/builtin-skills.ts` and `SKILL_TARGET_SPECS` in `apps/daemon/src/services/orchestration.ts` so startup auto-sync (`phasor-workbench`) and one-click installs (`phasor-orchestration`, `phasor-browser`, `phasor-computer`) always reach it.
+- **Keep live guidance daemon-served with `PHASOR_TASK_ID` priority**: Static skill stubs should stay compact and direct agents to fetch live version-matched rules from `phasor_get_orchestration_guide` (with an explicit `PHASOR_TASK_ID` priority rule so skills belonging to other host environments do not override Phasor orchestration).
+- **Guard against thinking-truncated empty replies & low output caps**: Some models/CLIs exhaust low default `max_output_tokens` inside reasoning/thinking before emitting final text or inline ```` ```html-preview ```` blocks. Raise model/CLI output limits where needed (e.g. OpenCode / GLM-5 / DSH), keep `[Phasor Inline Preview]` reasoning concise, and surface a clear fallback rather than a silent empty reply if thinking consumes the entire budget.
+
+### 3. Inline Delegation (`phasor_delegate_agents`) & Collaborative Sub-Topics (`phasor_spawn_worker` / `phasor_spawn_subtopic`)
+- **Enforce strict routing & single-call topology**:
+  - `phasor_delegate_agents` is the mandatory default for all natural-language and `@agent` delegations (`parallel`, `pipeline`, `dag` with `dependsOn`, and `loop` with `maxRounds`). Explicit user topology directives always win over autonomous heuristics.
+  - Serial multi-agent requests MUST pass all ordered agents in ONE `mode: "pipeline"` call — never split into N separate single-agent calls across N wake-up turns.
+  - `phasor_spawn_worker` / `phasor_spawn_subtopic` are reserved strictly for explicit sub-topic requests (`创建子主题` / `开子主题` / `分屏子主题`).
+- **Unify `phasor_spawn_subtopic` with `phasor_spawn_worker`**: Whenever an agent invokes `phasor_spawn_subtopic` with an `initialPrompt` / `prompt`, route it through `/api/tasks/:id/workers` (`spawnWorkerSubTopic`) rather than bare `/subtopics` so it emits `workerStarted` cards, auto-reports back to parent, and wakes parent synthesis identically to `phasor_spawn_worker`.
+- **Forbid coordinator polling/sleeping after dispatch**: Both `phasor_delegate_agents` and `phasor_spawn_worker` / `phasor_spawn_subtopic` schemas, guides, and tool return JSON (`note`) must explicitly instruct coordinators to end their turn immediately after dispatch without calling `phasor_list_workers` or sleeping in shell commands (preventing double summaries and wasted 30–60s turns).
+- **Enforce Dispatched Worker Role Boundaries**:
+  - Inject `[Phasor Worker Sub-Topic]` runtime guidance into dispatched worker sub-topic runs (`task.parentTaskId && task.subTopicKind === 'delegate'`).
+  - Suppress coordinator-style `"ALWAYS call phasor_delegate_agents"` prompt guidelines in runtime extensions (e.g. Pi's `phasor-workbench.mjs`) whenever `PHASOR_PARENT_TASK_ID` is set.
+  - Instruct coordinators to write self-contained per-worker prompts (do not tell Worker A to message/delegate to sibling Worker B directly).
+- **Race-safe Worker Completion & Parent Synthesis Wake-Up**:
+  - Never trigger `notifyParentOnWorkerFinished` on a nested delegated child run (`isDelegatedChildRun`), nor while the worker still has active runs, active `delegationBatches`, or an async scheduled delegation follow-up (`onDelegationRunFinished` returning `scheduledFollowUp: true`).
+  - Always invoke `tryWakeParentAfterWorkers` for BOTH `task.id` and `task.parentTaskId` on both success and error/cancel exit paths so `pendingWorkerSynthesisParents` can never be stranded.
+  - Keep `[All Delegated Workers Completed]` synthesis prompts concise and uniform: only mention merging isolated worktree branches when at least one worker actually used `worktreeMode: 'isolated'`, and forbid redundant `phasor_list_workers` re-polling.
+
+### 4. Execution Trace Normalization & Native Subagent Deck Separation
+- **Strictly separate Phasor orchestration from native internal subagents**: `extractSubagentWorkers` (`apps/web/src/lib/subagent-tracker.ts`) MUST explicitly exclude `phasor_spawn_worker`, `phasor_spawn_subtopic`, `phasor_delegate_agents`, `subagent_supervisor`, and `manage_subagents` so Phasor's own orchestration never renders duplicate fake `LiveSubagentDeck` ("子智能体协作已完成") boxes.
+- **Narrow adapter `stepType: 'subagent'` classification**: Never use broad regexes like `/subagent/i` (which falsely match read-only polling tools like `subagent_supervisor`); match only genuine subagent-launch tools (`invoke_subagent`, `subagent`, `spawn_subagent`, `launch_subagent`, `run_subagent`).
+- **Unwrap ALL CLI-specific MCP wrapper formats (1-to-N expansion & streaming dedup)** in `apps/web/src/components/ExecutionTraceView.tsx`:
+  - **Deferred MCP wrappers** (e.g. CodeBuddy `DeferExecuteTool`): unwrap `params.toolName` + `params.params`, AND deduplicate streaming `tool_call` events sharing the same `toolCallId` so an initial empty `{}` call followed by populated arguments updates in place instead of rendering a ghost command step.
+  - **Batched `execute` tool results** (e.g. OpenCode `output.metadata.toolCalls`): expand ALL matching `phasor_delegate_agents` / `phasor_spawn_worker` / `phasor_spawn_subtopic` entries (`extractAllResultWrappedPhasorDelegations`), never stopping at the first match.
+  - **Shell-wrapped MCP CLI invocations** (e.g. OMP `bash` calling `mcp__phasor_workbench_phasor_spawn_worker`): parse ALL invocations in one shell command (`extractAllShellWrappedPhasorDelegations`), supporting both JSON payloads (`-j '{...}'`) AND multi-line `--flag "value"` CLI flags while skipping `--help` / `-h` probes.
+  - **Direct MCP & HTTP fallbacks**: emit complete tool arguments on `mcpToolCall` / `call_mcp_tool` (handling both `toolName` and `ToolName` casing), and preserve daemon `/api/mcp/rpc` delegation trace fallback if an adapter omits native tool events.
+
+### 5. Execution Modes, ACP Handshake & Context Window Accuracy
+- **Default to `full-auto` (YOLO / Turbo)**: Ensure every new adapter maps `full-auto` to the CLI's real non-interactive permission/sandbox bypass flags on Windows, macOS, and Linux so automated runs and delegated workers never stall in approval loops.
+- **ACP `session/set_mode` & `session/load` safety**: Only send `session/set_mode` when `ctx.executionMode` is explicitly specified (wrapped in a short timeout so minimal ACP servers never hang on unsupported methods), and suppress historical `session/load` replay updates prior to `session/prompt`.
+- **Accurate context window sizing**: Register large-context models (e.g. 1M context for GLM-5.4) in context-window resolvers so stale `128k`/`200k` fallbacks never under-report capacity or trigger premature compaction warnings.
+
+### 6. Auth, Account Pools, Background Probing & Provider Compatibility
+- **Never contend with OS-shared desktop logins in background timers**: CLIs backed by a single OS-shared login session (such as `agy`) MUST NOT be probed by startup or background refresh timers (`allowAntigravityCliProbe: false`); only run CLI probes on explicit user action.
+- **Regional endpoints & multi-vendor OAuth**: Pin domestic regional endpoints with explicit proxy bypass where required (e.g. CodeBuddy CN `www.codebuddy.cn/v2`), auto-close auth modals upon successful binding, and immediately refresh live quota telemetry.
+- **Provider URL hygiene & transient retry recovery**: Never double-append `/v1` onto versioned provider endpoints (e.g. `/v4/chat/completions`), clear stale transient retry error flags once subsequent tool/message events succeed, list native accounts/models ahead of third-party providers in pickers, and keep quota auto-switch off by default unless opted in.
+- **UI modal state isolation**: Modals/forms (`CreateTaskModal`, etc.) must initialize defaults strictly once on open rather than re-running effects on background `tasks`/`agents` WebSocket updates so live background runs never reset user selections.
+
+### 7. Mandatory Live E2E Gate for Every New Agent
+Before marking a new agent integration complete (in addition to `pnpm build`, `pnpm typecheck`, and `pnpm test`), run a live smoke verification against an **isolated temporary daemon** (ephemeral port + temporary `dataDir`, never mutating `~/.phasor/state.json`) covering:
+1. **Inline delegation (parallel + serial pipeline)**: confirm single-call `phasor_delegate_agents`, clean `委派智能体` trace with target icons/prompts, collapsible `delegation_result` cards, and `主控汇总`.
+2. **Collaborative sub-topics**: send `"开启子主题 agy和pi打个招呼"` and verify `subs = 2`, `traceSpawns = 2`, `fakeSubagentDeck = 0`, `polls = 0`, sub-topics produce `0` spurious nested delegations/subagents, and parent `主控汇总` completes cleanly.
+3. **Multimodal, streaming & stop**: verify thinking stream separation, file attachments, and clean process-tree abort (`taskkill /T /F` on Windows) with zero orphaned child processes.
 
 ## Build, Typecheck, and Development Commands
 

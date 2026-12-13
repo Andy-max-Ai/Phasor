@@ -25,6 +25,21 @@ describe('MarkdownView GFM HTML sanitizer & relative media resolver', () => {
     expect(clean).not.toContain('javascript:');
   });
 
+  it('blocks whitespace-less event handlers, nested tag reconstruction, svg/SMIL, and entity-obfuscated URIs', () => {
+    const payloads = [
+      '<p><img src="x"onerror="alert(1)"></p>',
+      '<p><img/src="x"/onerror="alert(1)"></p>',
+      '<p><ifr<iframe>ame srcdoc="<script>alert(1)</script>"></ifr<iframe>ame></p>',
+      '<p><svg><set attributeName="onload" to="alert(1)"/></svg></p>',
+      '<p><a href="&#106;avascript:alert(1)">ent</a></p>',
+      '<p><a href="data:text/html,<script>alert(1)</script>">data</a></p>'
+    ];
+    for (const raw of payloads) {
+      const clean = sanitizeGfmHtmlSnippet(raw, 'task-123');
+      expect(clean).not.toMatch(/onerror|onload|<iframe|<script|<svg|javascript:|data:text\/html/i);
+    }
+  });
+
   it('detects common GFM HTML block starts', () => {
     expect(isGfmHtmlBlockStart('<img src="./a.png" />')).toBe(true);
     expect(isGfmHtmlBlockStart('<p>')).toBe(true);

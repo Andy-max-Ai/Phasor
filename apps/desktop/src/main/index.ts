@@ -213,7 +213,10 @@ function registerIpcHandlers(): void {
     }
   });
 
-  ipcMain.handle('phasor:download-and-launch-update', async (_event, rawUrl: unknown) => {
+  ipcMain.handle('phasor:download-and-launch-update', async (event, rawUrl: unknown) => {
+    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+      return { ok: false, error: 'Unauthorized update request sender' };
+    }
     if (typeof rawUrl !== 'string') {
       return { ok: false, error: 'Missing download URL' };
     }
@@ -223,22 +226,45 @@ function registerIpcHandlers(): void {
     } catch {
       return { ok: false, error: 'Invalid download URL' };
     }
-    const allowedHost =
+    const isOfficialReleaseUrl =
       parsed.protocol === 'https:' &&
-      (parsed.hostname === 'github.com' || parsed.hostname.endsWith('.githubusercontent.com'));
-    if (!allowedHost) {
-      return { ok: false, error: 'Blocked untrusted update host' };
+      parsed.hostname === 'github.com' &&
+      /^\/emo-xiaoyu\/Phasor\/releases\/download\/[^/]+\/[^/]+$/i.test(parsed.pathname);
+    if (!isOfficialReleaseUrl) {
+      return { ok: false, error: 'Blocked untrusted update URL (only official Phasor releases are allowed)' };
     }
     try {
       const res = await fetch(parsed.toString(), { redirect: 'follow' });
       if (!res.ok) {
         return { ok: false, error: `Download failed with HTTP ${res.status}` };
       }
+      if (res.url) {
+        const finalUrl = new URL(res.url);
+        const trustedFinalHost =
+          finalUrl.protocol === 'https:' &&
+          (finalUrl.hostname === 'github.com' ||
+            finalUrl.hostname.endsWith('.githubusercontent.com'));
+        if (!trustedFinalHost) {
+          return { ok: false, error: 'Blocked untrusted redirect host during update download' };
+        }
+      }
       const bytes = Buffer.from(await res.arrayBuffer());
       const fileName =
         path.basename(parsed.pathname).replace(/[^a-zA-Z0-9._-]/g, '_') || 'Phasor-Update.exe';
       const destPath = path.join(app.getPath('downloads'), fileName);
       fs.writeFileSync(destPath, bytes);
+      const confirm = await dialog.showMessageBox(mainWindow, {
+        type: 'question',
+        buttons: ['Install Update', 'Cancel'],
+        defaultId: 0,
+        cancelId: 1,
+        title: 'Phasor Update Downloaded',
+        message: `Run installer "${fileName}"?`,
+        detail: `Downloaded to: ${destPath}`
+      });
+      if (confirm.response !== 0) {
+        return { ok: false, filePath: destPath, error: 'User cancelled installer launch' };
+      }
       const openErr = await shell.openPath(destPath);
       if (openErr) {
         return { ok: false, filePath: destPath, error: openErr };
@@ -342,6 +368,45 @@ async function createMainWindow(daemonUrl: string): Promise<BrowserWindow> {
       void shell.openExternal(url);
     }
     return { action: 'deny' };
+  });
+
+  const allowedMainOrigins = new Set<string>();
+  try {
+    allowedMainOrigins.add(new URL(daemonUrl).origin);
+  } catch {
+    // Ignore malformed daemonUrl
+  }
+  const devWebUrl = process.env.PHASOR_WEB_DEV_URL;
+  if (devWebUrl) {
+    try {
+      allowedMainOrigins.add(new URL(devWebUrl).origin);
+    } catch {
+      // Ignore malformed devWebUrl
+    }
+  }
+
+  win.webContents.on('will-navigate', (event, targetUrl) => {
+    try {
+      const parsed = new URL(targetUrl);
+      if (allowedMainOrigins.has(parsed.origin)) return;
+      event.preventDefault();
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        void shell.openExternal(targetUrl);
+      }
+    } catch {
+      event.preventDefault();
+    }
+  });
+
+  win.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+    delete webPreferences.preload;
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+    const src = typeof params.src === 'string' ? params.src.trim() : '';
+    if (src && src !== 'about:blank' && !/^https?:\/\//i.test(src)) {
+      event.preventDefault();
+    }
   });
 
   attachNativeContextMenu(win.webContents);
@@ -611,11 +676,14 @@ if (!gotSingleInstanceLock) {
       process.env.PHASOR_DAEMON_URL = daemonUrl;
       registerGlobalEmergencyStopHotkey(daemonUrl);
       createSystemTray();
-      mainWindow = await createMainWindow(daemonUrl);
-
       app.on('web-contents-created', (_event, contents) => {
         if (contents.getType() !== 'webview') return;
         attachNativeContextMenu(contents);
+        contents.on('will-navigate', (navEvent, targetUrl) => {
+          if (targetUrl !== 'about:blank' && !/^https?:\/\//i.test(targetUrl)) {
+            navEvent.preventDefault();
+          }
+        });
         contents.setWindowOpenHandler(({ url }) => {
           if (/^https?:\/\//i.test(url) && mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send('phasor:webview-open-tab', url);
@@ -623,6 +691,8 @@ if (!gotSingleInstanceLock) {
           return { action: 'deny' };
         });
       });
+
+      mainWindow = await createMainWindow(daemonUrl);
 
   app.on('activate', () => {
         void showMainWindow();

@@ -223,9 +223,34 @@ function normalizeUrlForCompare(raw: string): string {
   }
 }
 
+function assertSafeBrowserNavigationUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    throw new Error('Missing navigation URL');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`Invalid navigation URL: "${trimmed}"`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Blocked unsupported URL protocol "${parsed.protocol}". Only http:// and https:// are allowed.`);
+  }
+  if (
+    typeof window !== 'undefined' &&
+    window.location?.origin &&
+    parsed.origin === window.location.origin &&
+    parsed.pathname.startsWith('/api/')
+  ) {
+    throw new Error('Blocked navigation to internal Phasor daemon API endpoint.');
+  }
+  return parsed.toString();
+}
+
 async function handleCommand(action: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
   if (action === 'navigate') {
-    const url = String(params.url ?? '');
+    const url = assertSafeBrowserNavigationUrl(String(params.url ?? ''));
     const autoOpen = params.autoOpenInspector !== false;
     const newTab = Boolean(params.newTab);
     pendingNavigateUrl = url;

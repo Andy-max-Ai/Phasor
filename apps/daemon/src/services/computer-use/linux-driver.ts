@@ -64,6 +64,8 @@ export class LinuxAtSpiComputerDriver implements ComputerDriver {
     if (this.proc && !this.proc.killed && this.proc.exitCode === null) return this.proc;
 
     const child = spawn('python3', [this.scriptPath], { stdio: ['pipe', 'pipe', 'pipe'] });
+    child.stdin.on('error', () => {});
+    child.stderr.resume();
     this.proc = child;
     const rl = readline.createInterface({ input: child.stdout });
     rl.on('line', (line) => {
@@ -81,13 +83,24 @@ export class LinuxAtSpiComputerDriver implements ComputerDriver {
         // Ignore non-JSON lines
       }
     });
-    child.on('exit', () => {
+    const cleanupChild = (reason: string) => {
+      try {
+        rl.close();
+      } catch {
+        // Ignore
+      }
       if (this.proc === child) this.proc = null;
       for (const [id, call] of this.pending.entries()) {
         clearTimeout(call.timer);
-        call.reject(new Error('Linux computer-use runtime exited unexpectedly.'));
+        call.reject(new Error(reason));
         this.pending.delete(id);
       }
+    };
+    child.on('error', (err) => {
+      cleanupChild(`Linux computer-use runtime error: ${err.message}`);
+    });
+    child.on('exit', () => {
+      cleanupChild('Linux computer-use runtime exited unexpectedly.');
     });
     return child;
   }

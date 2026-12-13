@@ -76,6 +76,8 @@ export class NativeWin32ComputerDriver implements ComputerDriver {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
     });
+    child.stdin.on('error', () => {});
+    child.stderr.resume();
     this.proc = child;
 
     const rl = readline.createInterface({ input: child.stdout });
@@ -103,15 +105,27 @@ export class NativeWin32ComputerDriver implements ComputerDriver {
       }
     });
 
-    child.on('exit', () => {
+    const cleanupChild = (reason: string) => {
+      try {
+        rl.close();
+      } catch {
+        // Ignore
+      }
       if (this.proc === child) {
         this.proc = null;
       }
       for (const [id, call] of this.pending.entries()) {
         clearTimeout(call.timer);
-        call.reject(new Error('Native computer-use helper exited unexpectedly.'));
+        call.reject(new Error(reason));
         this.pending.delete(id);
       }
+    };
+
+    child.on('error', (err) => {
+      cleanupChild(`Native computer-use helper error: ${err.message}`);
+    });
+    child.on('exit', () => {
+      cleanupChild('Native computer-use helper exited unexpectedly.');
     });
 
     return child;

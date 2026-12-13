@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import type { AcpProbeResult, ApprovalOption } from '@phasor/protocol';
@@ -253,12 +254,19 @@ function spawnPooledAcpProcess(
 ): PooledAcpSession {
   const { command, args, agentLabel, ctx } = options;
   const target = resolveSpawnTarget(command, args);
+  const spawnEnvOverrides =
+    target.command === process.execPath && process.versions.electron
+      ? { ...ctx.envOverrides, ELECTRON_RUN_AS_NODE: '1' }
+      : ctx.envOverrides;
   const child = spawn(target.command, target.args, {
     cwd: ctx.cwd,
-    env: buildSubprocessEnv(ctx.envOverrides, options.unsetEnvKeys),
+    env: buildSubprocessEnv(spawnEnvOverrides, options.unsetEnvKeys),
     shell: target.shell,
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'pipe']
+  });
+  child.stdin.on('error', () => {
+    // Prevent unhandled EPIPE/EOF errors on early child termination
   });
 
   const pending = new Map<
@@ -973,26 +981,46 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
     turn.acceptingUpdates = true;
     const promptBlocks: Array<Record<string, unknown>> = [{ type: 'text', text: ctx.prompt }];
     if (entry.supportsImagePrompt) {
+      const allowedImageExts = new Map<string, string>([
+        ['.png', 'image/png'],
+        ['.jpg', 'image/jpeg'],
+        ['.jpeg', 'image/jpeg'],
+        ['.webp', 'image/webp'],
+        ['.gif', 'image/gif']
+      ]);
+      const allowedRoots: string[] = [];
+      for (const candidateRoot of [
+        ctx.cwd,
+        path.join(process.env.PHASOR_DATA_DIR || path.join(os.homedir(), '.phasor'), 'attachments')
+      ]) {
+        try {
+          if (candidateRoot && fs.existsSync(candidateRoot)) {
+            allowedRoots.push(fs.realpathSync(candidateRoot));
+          }
+        } catch {
+          // Ignore inaccessible root
+        }
+      }
       const imgMatches = [...ctx.prompt.matchAll(/\[Attached Image:[^\]]*\]\s*([^\r\n]+)/gi)];
       for (const m of imgMatches.slice(0, 6)) {
         const rawPath = (m[1] ?? '').trim().replace(/^["']|["']$/g, '');
         if (!rawPath) continue;
         try {
-          if (!fs.existsSync(rawPath)) continue;
-          const stat = fs.statSync(rawPath);
-          if (!stat.isFile() || stat.size > 12 * 1024 * 1024) continue;
           const ext = path.extname(rawPath).toLowerCase();
-          const mimeType =
-            ext === '.png'
-              ? 'image/png'
-              : ext === '.webp'
-                ? 'image/webp'
-                : ext === '.gif'
-                  ? 'image/gif'
-                  : 'image/jpeg';
+          const mimeType = allowedImageExts.get(ext);
+          if (!mimeType) continue;
+          if (!fs.existsSync(rawPath)) continue;
+          const realPath = fs.realpathSync(rawPath);
+          const insideAllowedRoot = allowedRoots.some((root) => {
+            const rel = path.relative(root, realPath);
+            return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+          });
+          if (!insideAllowedRoot) continue;
+          const stat = fs.statSync(realPath);
+          if (!stat.isFile() || stat.size > 12 * 1024 * 1024) continue;
           promptBlocks.push({
             type: 'image',
-            data: fs.readFileSync(rawPath).toString('base64'),
+            data: fs.readFileSync(realPath).toString('base64'),
             mimeType
           });
         } catch {
@@ -1069,12 +1097,19 @@ export async function probeAcpAgent(options: AcpProbeOptions): Promise<AcpProbeR
       resolve(result);
     };
 
+    const probeEnvOverrides =
+      target.command === process.execPath && process.versions.electron
+        ? { ...(options.envOverrides ?? {}), ELECTRON_RUN_AS_NODE: '1' }
+        : options.envOverrides ?? {};
     const child = spawn(target.command, target.args, {
       cwd: options.cwd ?? process.cwd(),
-      env: buildSubprocessEnv(options.envOverrides ?? {}),
+      env: buildSubprocessEnv(probeEnvOverrides),
       shell: target.shell,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
+    });
+    child.stdin.on('error', () => {
+      // Ignore EPIPE/EOF on probe shutdown
     });
 
     const stderrLines: string[] = [];

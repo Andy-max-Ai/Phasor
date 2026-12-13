@@ -156,6 +156,7 @@ export function startDaemon(options: DaemonOptions = {}) {
 
   fs.mkdirSync(dataDir, { recursive: true });
   const runtime = new PhasorRuntime(dataDir);
+  runtime.setBoundPort(port);
   const configuredLan = runtime.getAccessControlConfig().allowLanAccess;
   const host = options.host ?? process.env.PHASOR_HOST ?? (configuredLan ? '0.0.0.0' : '127.0.0.1');
   const terminals = new TerminalManager();

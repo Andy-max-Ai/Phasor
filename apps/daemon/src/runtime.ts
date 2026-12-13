@@ -353,6 +353,11 @@ export class PhasorRuntime {
     { taskId: string; runId: string; nodeId: string; delta: string }
   >();
   private deltaFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  private boundPort: number | null = null;
+
+  setBoundPort(port: number): void {
+    this.boundPort = port;
+  }
   private readonly delegationBatches = new Map<
     string,
     {
@@ -3265,6 +3270,7 @@ const readline = require('node:readline');
 
 const DAEMON_URL = (process.env.PHASOR_DAEMON_URL || 'http://127.0.0.1:4318').replace(/\\/+$/, '');
 const TASK_ID = process.env.PHASOR_TASK_ID || '';
+const RUN_ID = process.env.PHASOR_RUN_ID || '';
 const ACCESS_TOKEN = (process.env.PHASOR_ACCESS_TOKEN || '').trim();
 
 const LOCAL_TOOLS = [
@@ -3328,6 +3334,8 @@ function authHeaders(extra) {
   return {
     'Content-Type': 'application/json',
     'X-Phasor-Mcp-Bridge': 'stdio',
+    ...(TASK_ID ? { 'X-Phasor-Task-Id': TASK_ID } : {}),
+    ...(RUN_ID ? { 'X-Phasor-Run-Id': RUN_ID } : {}),
     ...(ACCESS_TOKEN ? { Authorization: 'Bearer ' + ACCESS_TOKEN } : {}),
     ...(extra || {})
   };
@@ -4049,7 +4057,17 @@ rl.on('line', async (line) => {
       const rel = path.relative(root, resolved);
       if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
         if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
-          return fs.readFileSync(resolved, 'utf8').slice(0, 262_144);
+          try {
+            const realRoot = fs.realpathSync(root);
+            const realTarget = fs.realpathSync(resolved);
+            const realRel = path.relative(realRoot, realTarget);
+            if (!realRel || realRel.startsWith('..') || path.isAbsolute(realRel)) {
+              continue;
+            }
+            return fs.readFileSync(realTarget, 'utf8').slice(0, 262_144);
+          } catch {
+            continue;
+          }
         }
       }
     }
@@ -4103,7 +4121,16 @@ rl.on('line', async (line) => {
       const normCand = process.platform === 'win32' ? candidate.toLowerCase() : candidate;
       const normRoot = process.platform === 'win32' ? root.toLowerCase() : root;
       const rel = path.relative(normRoot, normCand);
-      return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
+      if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+      try {
+        if (!fs.existsSync(normRoot) || !fs.existsSync(normCand)) return false;
+        const realRoot = fs.realpathSync(normRoot);
+        const realCand = fs.realpathSync(normCand);
+        const realRel = path.relative(realRoot, realCand);
+        return Boolean(realRel) && !realRel.startsWith('..') && !path.isAbsolute(realRel);
+      } catch {
+        return false;
+      }
     };
 
     const workspaceRoots: string[] = [];
@@ -4159,18 +4186,10 @@ rl.on('line', async (line) => {
   }
 
   writeWorkspaceFile(taskId: string, relFilePath: string, content: string): boolean {
-    const task = this.store.getTask(taskId);
-    if (!task) return false;
-    const root = path.resolve(task.worktreePath);
-    const cleaned = relFilePath.trim().replace(/^[/\\]+/, '');
-    if (!cleaned) return false;
-    const resolved = path.resolve(root, cleaned);
-    const rel = path.relative(root, resolved);
-    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
-      return false;
-    }
-    fs.mkdirSync(path.dirname(resolved), { recursive: true });
-    fs.writeFileSync(resolved, content, 'utf8');
+    const target = this.resolveSafeWorktreeTarget(taskId, relFilePath);
+    if (!target) return false;
+    fs.mkdirSync(path.dirname(target.resolved), { recursive: true });
+    fs.writeFileSync(target.resolved, content, 'utf8');
     return true;
   }
 
@@ -4185,8 +4204,29 @@ rl.on('line', async (line) => {
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
       return null;
     }
-    const firstSeg = rel.split(/[\\/]/)[0]?.toLowerCase();
-    if (firstSeg === '.git') return null;
+    const segments = rel.split(/[\\/]/).filter(Boolean);
+    if (segments.some((seg) => /^\.git$/i.test(seg) || /^git~\d+$/i.test(seg))) {
+      return null;
+    }
+    if (fs.existsSync(root)) {
+      try {
+        const realRoot = fs.realpathSync(root);
+        // Resolve the target itself if it exists, otherwise its deepest existing ancestor directory
+        let cur = resolved;
+        while (!fs.existsSync(cur)) {
+          const parent = path.dirname(cur);
+          if (parent === cur) return null;
+          cur = parent;
+        }
+        const realCur = fs.realpathSync(cur);
+        const realRel = path.relative(realRoot, realCur);
+        if (realRel.startsWith('..') || path.isAbsolute(realRel)) {
+          return null;
+        }
+      } catch {
+        return null;
+      }
+    }
     return { root, resolved, rel };
   }
 
@@ -4209,7 +4249,16 @@ rl.on('line', async (line) => {
 
   deleteWorkspacePath(taskId: string, relPath: string): boolean {
     const target = this.resolveSafeWorktreeTarget(taskId, relPath);
-    if (!target || !fs.existsSync(target.resolved)) return false;
+    if (!target) return false;
+    try {
+      const lstat = fs.lstatSync(target.resolved);
+      if (lstat.isSymbolicLink()) {
+        fs.unlinkSync(target.resolved);
+        return true;
+      }
+    } catch {
+      return false;
+    }
     fs.rmSync(target.resolved, { recursive: true, force: false });
     return true;
   }
@@ -7736,7 +7785,9 @@ rl.on('line', async (line) => {
     };
 
     try {
-      const daemonUrl = `http://127.0.0.1:${process.env.PHASOR_PORT || '4318'}`;
+      const activePort = this.boundPort ?? Number(process.env.PHASOR_PORT || 4318);
+      const daemonUrl = `http://127.0.0.1:${activePort}`;
+      const accessToken = this.getAccessControlConfig().accessToken?.trim() ?? '';
       const workerDepth = this.getTaskNestingDepth(task.id);
       const runEnvOverrides: Record<string, string> = {
         ...envOverrides,
@@ -7744,6 +7795,7 @@ rl.on('line', async (line) => {
         PHASOR_RUN_ID: run.id,
         PHASOR_DAEMON_URL: daemonUrl,
         PHASOR_WORKER_DEPTH: String(workerDepth),
+        ...(accessToken ? { PHASOR_ACCESS_TOKEN: accessToken } : {}),
         ...(task.parentTaskId ? { PHASOR_PARENT_TASK_ID: task.parentTaskId } : {})
       };
       const mcpScriptPath = this.getWorkbenchMcpScriptPath();
@@ -7759,6 +7811,7 @@ rl.on('line', async (line) => {
                 { name: 'PHASOR_RUN_ID', value: run.id },
                 { name: 'PHASOR_DAEMON_URL', value: daemonUrl },
                 { name: 'PHASOR_WORKER_DEPTH', value: String(workerDepth) },
+                ...(accessToken ? [{ name: 'PHASOR_ACCESS_TOKEN', value: accessToken }] : []),
                 ...(task.parentTaskId
                   ? [{ name: 'PHASOR_PARENT_TASK_ID', value: task.parentTaskId }]
                   : [])

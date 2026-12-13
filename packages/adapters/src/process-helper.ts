@@ -105,9 +105,17 @@ export function detectShimRuntimeFromCmd(shimContent: string): 'bun' | 'node' {
   return 'node';
 }
 
-function unwrapWindowsCandidate(candidatePath: string): ResolvedBinaryTarget {
+export function unwrapWindowsCandidate(candidatePath: string): ResolvedBinaryTarget {
   if (/\.(exe|com)$/i.test(candidatePath)) {
     return { command: candidatePath, prefixArgs: [], shell: false, displayPath: candidatePath };
+  }
+  if (/\.ps1$/i.test(candidatePath) && fs.existsSync(candidatePath)) {
+    return {
+      command: 'powershell.exe',
+      prefixArgs: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', candidatePath],
+      shell: false,
+      displayPath: candidatePath
+    };
   }
   if (/\.(cmd|bat)$/i.test(candidatePath) && fs.existsSync(candidatePath)) {
     const dir = path.dirname(candidatePath);
@@ -115,7 +123,7 @@ function unwrapWindowsCandidate(candidatePath: string): ResolvedBinaryTarget {
     const shimRuntime = detectShimRuntimeFromCmd(shim);
 
     if (shimRuntime !== 'bun') {
-      const exeMatch = shim.match(/"%dp0%\\([^"]+\.exe)"/i);
+      const exeMatch = shim.match(/"(?:%dp0%\\|%~dp0\\?)([^"]+\.exe)"/i);
       if (exeMatch?.[1]) {
         const resolvedExe = path.resolve(dir, exeMatch[1]);
         if (fs.existsSync(resolvedExe)) {
@@ -125,8 +133,8 @@ function unwrapWindowsCandidate(candidatePath: string): ResolvedBinaryTarget {
     }
 
     const jsMatch =
-      shim.match(/"%dp0%\\([^"]+\.(?:mjs|cjs|js))"/i) ??
-      shim.match(/"%_prog%"\s+"%dp0%\\([^"]+)"/i);
+      shim.match(/"(?:%dp0%\\|%~dp0\\?)([^"]+\.(?:mjs|cjs|js))"/i) ??
+      shim.match(/"%_prog%"\s+"(?:%dp0%\\|%~dp0\\?)([^"]+)"/i);
     if (jsMatch?.[1]) {
       const resolvedJs = path.resolve(dir, jsMatch[1]);
       if (fs.existsSync(resolvedJs)) {
@@ -160,6 +168,7 @@ function probeCandidateVersion(target: ResolvedBinaryTarget): [number, number, n
     const out = execFileSync(target.command, [...target.prefixArgs, '--version'], {
       encoding: 'utf8',
       timeout: 2000,
+      shell: target.shell,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe']
     });
@@ -297,9 +306,26 @@ export function resolveCommand(command: string): string | null {
 function resolveNodeExecutable(): string {
   if (cachedNodeExe) return cachedNodeExe;
   if (process.platform === 'win32') {
+    const extraDirs = [
+      ...getExtraCliBinDirs(),
+      path.join(process.env.ProgramFiles || 'C:\\Program Files', 'nodejs'),
+      path.join(os.homedir(), '.volta', 'bin'),
+      path.join(os.homedir(), 'scoop', 'shims')
+    ];
+    for (const dir of extraDirs) {
+      const candidate = path.join(dir, 'node.exe');
+      if (fs.existsSync(candidate)) {
+        cachedNodeExe = candidate;
+        return candidate;
+      }
+    }
     try {
+      const mergedPath = [...extraDirs, process.env.PATH || process.env.Path || '']
+        .filter(Boolean)
+        .join(path.delimiter);
       const out = execFileSync('where.exe', ['node'], {
         encoding: 'utf8',
+        env: { ...process.env, PATH: mergedPath, Path: mergedPath },
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'ignore']
       });
@@ -590,9 +616,13 @@ export function spawnLineStream(params: {
     }
 
     const target = resolveSpawnTarget(params.command, params.args);
+    const spawnEnvOverrides =
+      target.command === process.execPath && process.versions.electron
+        ? { ...params.envOverrides, ELECTRON_RUN_AS_NODE: '1' }
+        : params.envOverrides;
     const child = spawn(target.command, target.args, {
       cwd: params.cwd,
-      env: buildSubprocessEnv(params.envOverrides),
+      env: buildSubprocessEnv(spawnEnvOverrides),
       shell: target.shell,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe']

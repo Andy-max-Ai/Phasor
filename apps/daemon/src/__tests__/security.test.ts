@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { CreateTaskInputSchema } from '@phasor/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   isAllowedOrigin,
@@ -10,6 +11,8 @@ import {
 } from '../routes/middleware.js';
 import { PhasorRuntime } from '../runtime.js';
 import { createDaemonApp } from '../server.js';
+import { assertSafeSshTarget, buildSshTunnelArgs } from '../services/remote-bridge.js';
+import { isBlockedFetchHost } from '../services/web-search.js';
 import { TerminalManager } from '../terminal.js';
 
 const cleanups: Array<() => void> = [];
@@ -160,5 +163,53 @@ describe('daemon HTTP app', () => {
       { incoming: { socket: { remoteAddress: '192.168.1.42' } } }
     );
     expect(resValid.status).toBe(200);
+  });
+
+  it('hardens attachment/raw-file CSP headers, blocks .git writes, validates SSRF IPv6/CGNAT hosts, and blocks SSH option injection', async () => {
+    const { app, runtime, dataDir } = createTestDaemon();
+    const attachDir = path.join(dataDir, 'attachments');
+    fs.mkdirSync(attachDir, { recursive: true });
+    fs.writeFileSync(path.join(attachDir, 'xss.html'), '<script>alert(1)</script>', 'utf8');
+
+    const attachRes = await app.request('/api/attachments/xss.html');
+    expect(attachRes.status).toBe(200);
+    expect(attachRes.headers.get('content-security-policy')).toContain('sandbox');
+    expect(attachRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(attachRes.headers.get('content-disposition')).toContain('attachment');
+
+    const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'phasor-git-guard-'));
+    cleanups.push(() => fs.rmSync(repoDir, { recursive: true, force: true }));
+    const task = runtime.createTask(
+      CreateTaskInputSchema.parse({
+        title: 'Git Guard Test',
+        description: '',
+        repoPath: repoDir,
+        useWorktree: false,
+        activeAgentId: 'simulator'
+      })
+    );
+    expect(runtime.writeWorkspaceFile(task.id, '.git/config', '[core]\nfsmonitor=calc\n')).toBe(false);
+    expect(runtime.writeWorkspaceFile(task.id, 'GIT~1/config', 'bad')).toBe(false);
+    expect(runtime.writeWorkspaceFile(task.id, 'safe/hello.txt', 'ok')).toBe(true);
+
+    // SSRF IPv6 / IPv4-mapped IPv6 / CGNAT checks
+    expect(isBlockedFetchHost('::')).toBe(true);
+    expect(isBlockedFetchHost('::ffff:127.0.0.1')).toBe(true);
+    expect(isBlockedFetchHost('::ffff:7f00:1')).toBe(true);
+    expect(isBlockedFetchHost('fc00::1')).toBe(true);
+    expect(isBlockedFetchHost('fe80::1')).toBe(true);
+    expect(isBlockedFetchHost('100.64.0.1')).toBe(true);
+
+    // SSH option injection guard
+    expect(() =>
+      assertSafeSshTarget({ host: '127.0.0.1', user: '-oProxyCommand=calc.exe' })
+    ).toThrow(/Invalid SSH user/);
+    const tunnelArgs = buildSshTunnelArgs({
+      host: 'example.com',
+      user: 'alice',
+      localPort: 4340,
+      remotePort: 4318
+    });
+    expect(tunnelArgs.slice(-2)).toEqual(['--', 'alice@example.com']);
   });
 });

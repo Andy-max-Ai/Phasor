@@ -864,13 +864,44 @@ export function BrowserWidgetNode({ data }: NodeProps<Node<CanvasWidgetNodeData>
 
   if (!widget) return null;
 
-  const activeUrl = widget.url || 'http://localhost:5173';
+  const sanitizeCanvasBrowserUrl = (raw: string): string => {
+    const trimmed = raw.trim();
+    if (!trimmed) return 'http://localhost:5173';
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && !/^https?:/i.test(trimmed)) {
+      return 'http://localhost:5173';
+    }
+    const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return 'http://localhost:5173';
+      if (
+        typeof window !== 'undefined' &&
+        window.location?.origin &&
+        parsed.origin === window.location.origin &&
+        parsed.pathname.startsWith('/api/')
+      ) {
+        return 'http://localhost:5173';
+      }
+      return parsed.toString();
+    } catch {
+      return 'http://localhost:5173';
+    }
+  };
+
+  const activeUrl = sanitizeCanvasBrowserUrl(widget.url || 'http://localhost:5173');
+  const isSameOrigin = (() => {
+    try {
+      return typeof window !== 'undefined' && new URL(activeUrl).origin === window.location.origin;
+    } catch {
+      return true;
+    }
+  })();
 
   const handleNavigate = (e: React.FormEvent) => {
     e.preventDefault();
     const raw = urlDraft.trim();
     if (!raw) return;
-    const normalized = /^https?:\/\//i.test(raw) ? raw : `http://${raw}`;
+    const normalized = sanitizeCanvasBrowserUrl(raw);
     updateCanvasWidget(widget.id, { url: normalized, title: normalized });
     setNonce((n) => n + 1);
   };
@@ -941,7 +972,11 @@ export function BrowserWidgetNode({ data }: NodeProps<Node<CanvasWidgetNodeData>
           key={`${activeUrl}-${nonce}`}
           src={activeUrl}
           title={widget.title || 'Canvas Browser Preview'}
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+          sandbox={
+            isSameOrigin
+              ? 'allow-scripts allow-forms allow-popups'
+              : 'allow-scripts allow-same-origin allow-forms allow-popups'
+          }
           className="h-full w-full border-0 bg-white"
         />
       </div>

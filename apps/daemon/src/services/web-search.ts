@@ -1,3 +1,5 @@
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import type {
   WebFetchResponse,
   WebSearchProvider,
@@ -495,22 +497,79 @@ export async function runUnifiedWebSearch(
   };
 }
 
+function isBlockedIpv4(ip: string): boolean {
+  const ipv4Match = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!ipv4Match) return false;
+  const a = Number(ipv4Match[1]);
+  const b = Number(ipv4Match[2]);
+  if (a === 127 || a === 10 || a === 0) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  // CGNAT / Tailscale shared address space 100.64.0.0/10
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
 export function isBlockedFetchHost(hostname: string): boolean {
   const h = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
   if (!h) return true;
-  if (h === 'localhost' || h === '::1' || h.endsWith('.local') || h.endsWith('.internal')) {
+  if (
+    h === 'localhost' ||
+    h === '::1' ||
+    h === '::' ||
+    h === '0:0:0:0:0:0:0:0' ||
+    h === '0:0:0:0:0:0:0:1' ||
+    h.endsWith('.local') ||
+    h.endsWith('.internal')
+  ) {
     return true;
   }
-  const ipv4Match = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (ipv4Match) {
-    const a = Number(ipv4Match[1]);
-    const b = Number(ipv4Match[2]);
-    if (a === 127 || a === 10 || a === 0) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
+  if (isBlockedIpv4(h)) return true;
+
+  // IPv4-mapped IPv6 addresses: ::ffff:127.0.0.1 or WHATWG URL hex form ::ffff:7f00:1
+  if (h.startsWith('::ffff:')) {
+    const tail = h.slice(7);
+    if (isBlockedIpv4(tail)) return true;
+    const hexPair = tail.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (hexPair) {
+      const hi = Number.parseInt(hexPair[1], 16);
+      const lo = Number.parseInt(hexPair[2], 16);
+      const mappedIp = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+      if (isBlockedIpv4(mappedIp)) return true;
+    }
+  }
+
+  // IPv6 Unique Local (fc00::/7 -> fc.. / fd..) and Link-Local (fe80::/10 -> fe80..febf)
+  if (net.isIPv6(h)) {
+    if (/^f[cd][0-9a-f]{2}:/i.test(h) || /^fe[89ab][0-9a-f]:/i.test(h)) {
+      return true;
+    }
   }
   return false;
+}
+
+async function assertSafeFetchUrl(parsed: URL): Promise<string | null> {
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return 'Only http:// and https:// URLs are supported.';
+  }
+  if (isBlockedFetchHost(parsed.hostname)) {
+    return `Fetching local/private host "${parsed.hostname}" is blocked for security. Use built-in browser control for localhost previews.`;
+  }
+  const bareHost = parsed.hostname.replace(/^\[|\]$/g, '');
+  if (!net.isIP(bareHost)) {
+    try {
+      const records = await dns.lookup(bareHost, { all: true });
+      for (const rec of records) {
+        if (isBlockedFetchHost(rec.address)) {
+          return `Fetching host "${parsed.hostname}" resolving to private/local IP "${rec.address}" is blocked for security.`;
+        }
+      }
+    } catch {
+      // Allow fetch itself to report DNS/network errors
+    }
+  }
+  return null;
 }
 
 export async function runUnifiedWebFetch(
@@ -547,25 +606,15 @@ export async function runUnifiedWebFetch(
     };
   }
 
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+  const initialBlockErr = await assertSafeFetchUrl(parsed);
+  if (initialBlockErr) {
     return {
       ok: false,
       url: rawUrl,
       content: '',
       truncated: false,
       latencyMs: Date.now() - started,
-      error: 'Only http:// and https:// URLs are supported.'
-    };
-  }
-
-  if (isBlockedFetchHost(parsed.hostname)) {
-    return {
-      ok: false,
-      url: rawUrl,
-      content: '',
-      truncated: false,
-      latencyMs: Date.now() - started,
-      error: `Fetching local/private host "${parsed.hostname}" is blocked for security. Use built-in browser control for localhost previews.`
+      error: initialBlockErr
     };
   }
 
@@ -573,25 +622,73 @@ export async function runUnifiedWebFetch(
   const maxChars = Math.max(1000, Math.min(50000, input.maxChars ?? settings.maxFetchChars ?? 16000));
 
   try {
-    const res = await fetch(parsed.toString(), {
-      headers: {
-        'User-Agent': DEFAULT_USER_AGENT,
-        Accept: 'text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.5',
-        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'
-      },
-      redirect: 'follow',
-      signal: AbortSignal.timeout(timeoutMs)
-    });
+    const MAX_REDIRECTS = 5;
+    let currentUrl = parsed;
+    let res: Response | null = null;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      res = await fetch(currentUrl.toString(), {
+        headers: {
+          'User-Agent': DEFAULT_USER_AGENT,
+          Accept: 'text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.5',
+          'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'
+        },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get('location');
+        if (!location) break;
+        if (hop === MAX_REDIRECTS) {
+          return {
+            ok: false,
+            url: rawUrl,
+            finalUrl: currentUrl.toString(),
+            content: '',
+            truncated: false,
+            latencyMs: Date.now() - started,
+            error: 'Too many HTTP redirects'
+          };
+        }
+        let nextUrl: URL;
+        try {
+          nextUrl = new URL(location, currentUrl);
+        } catch {
+          return {
+            ok: false,
+            url: rawUrl,
+            content: '',
+            truncated: false,
+            latencyMs: Date.now() - started,
+            error: 'Invalid redirect URL'
+          };
+        }
+        const redirectErr = await assertSafeFetchUrl(nextUrl);
+        if (redirectErr) {
+          return {
+            ok: false,
+            url: rawUrl,
+            finalUrl: nextUrl.toString(),
+            content: '',
+            truncated: false,
+            latencyMs: Date.now() - started,
+            error: redirectErr
+          };
+        }
+        currentUrl = nextUrl;
+        continue;
+      }
+      break;
+    }
 
-    if (!res.ok) {
+    if (!res || !res.ok) {
       return {
         ok: false,
         url: rawUrl,
-        finalUrl: res.url,
+        finalUrl: res?.url || currentUrl.toString(),
         content: '',
         truncated: false,
         latencyMs: Date.now() - started,
-        error: `HTTP ${res.status}`
+        error: `HTTP ${res?.status ?? 0}`
       };
     }
 

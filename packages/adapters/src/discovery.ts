@@ -204,6 +204,7 @@ async function probeCodex(
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
     });
+    child.stdin.on('error', () => {});
     let buf = '';
     let settled = false;
     let gotModels = false;
@@ -411,8 +412,10 @@ async function probeOpenCode(
       const child = spawn(target.command, target.args, {
         env: buildSubprocessEnv(envOverrides),
         shell: target.shell,
+        windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe']
       });
+      child.stdin.on('error', () => {});
       let buf = '';
       let settled = false;
       const finish = () => {
@@ -1340,8 +1343,10 @@ async function probeGemini(
     const child = spawn(target.command, target.args, {
       env: buildSubprocessEnv(envOverrides),
       shell: target.shell,
+      windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
     });
+    child.stdin.on('error', () => {});
     let buf = '';
     let settled = false;
     const finish = () => {
@@ -1666,6 +1671,7 @@ async function probeCodeBuddy(
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
     });
+    child.stdin.on('error', () => {});
     let buf = '';
     let settled = false;
     let sessionDone = false;

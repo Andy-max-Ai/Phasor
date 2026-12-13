@@ -39,6 +39,47 @@ describe('extractShellWrappedPhasorDelegation (OMP & shell-wrapped MCP calls)', 
     ]);
   });
 
+  it('parses OMP bash heredoc invocation (<<EOF) of mcp__phasor_workbench_phasor_delegate_agents', () => {
+    const cmd = `mcp__phasor_workbench_phasor_delegate_agents - <<'EOF'
+{
+  "mode": "pipeline",
+  "summary": "7 agents serial hello",
+  "tasks": [
+    { "agent": "codebuddy", "capability": "readOnly", "ref": "hello-codebuddy", "prompt": "hi" },
+    { "agent": "pi", "capability": "readOnly", "ref": "hello-pi", "prompt": "hi" },
+    { "agent": "claude", "capability": "readOnly", "ref": "hello-claude", "prompt": "hi" }
+  ]
+}
+EOF`;
+    const parsed = extractShellWrappedPhasorDelegation(cmd);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.toolName).toBe('phasor_delegate_agents');
+    expect(parsed?.params.mode).toBe('pipeline');
+    expect((parsed?.params.tasks as Array<{ agent: string }>).map((t) => t.agent)).toEqual([
+      'codebuddy',
+      'pi',
+      'claude'
+    ]);
+
+    const node: EventNode = {
+      id: 'n-omp-heredoc',
+      taskId: 't-1',
+      runId: 'r-1',
+      parentId: null,
+      type: 'tool_call',
+      agentId: 'omp',
+      title: 'OMP Tool: bash',
+      content: JSON.stringify({ command: cmd }),
+      meta: { toolName: 'bash', acpKind: 'execute' },
+      createdAt: new Date().toISOString()
+    };
+    const classified = classifyToolCall(node);
+    expect(classified.category).toBe('subagent');
+    expect(classified.toolName).toBe('phasor_delegate_agents');
+    expect(classified.delegationMode).toBe('pipeline');
+    expect(classified.delegatedTasks?.map((t) => t.agentId)).toEqual(['codebuddy', 'pi', 'claude']);
+  });
+
   it('ignores --help probes for MCP delegation wrappers', () => {
     const helpCmd =
       'mcp__phasor_workbench_phasor_get_orchestration_guide\necho "---HELP---"\nmcp__phasor_workbench_phasor_delegate_agents --help';

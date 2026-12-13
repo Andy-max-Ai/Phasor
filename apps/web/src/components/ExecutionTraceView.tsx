@@ -300,7 +300,24 @@ function sliceShellCommandSegment(text: string, startIdx: number): string {
       continue;
     }
     if (!inSingle && !inDouble) {
-      if (ch === '\n' || ch === '\r' || ch === ';' || ch === '|') {
+      if (ch === '\n' || ch === '\r') {
+        const lineSegment = text.slice(startIdx, i);
+        // Support heredoc payloads such as `mcp__phasor_workbench_phasor_delegate_agents - <<'EOF'\n{...}\nEOF`
+        const heredocMatch = lineSegment.match(/<<-?\s*(?:'([^']+)'|"([^"]+)"|([A-Za-z0-9_]+))\s*$/);
+        if (heredocMatch) {
+          const delim = heredocMatch[1] || heredocMatch[2] || heredocMatch[3];
+          const bodyStart = ch === '\r' && text[i + 1] === '\n' ? i + 2 : i + 1;
+          const escapedDelim = delim.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const endRe = new RegExp(`(?:^|\\r?\\n)[ \\t]*${escapedDelim}(?:\\r?\\n|$)`);
+          const endMatch = endRe.exec(text.slice(bodyStart));
+          if (endMatch) {
+            return text.slice(startIdx, bodyStart + endMatch.index);
+          }
+          return text.slice(startIdx);
+        }
+        return lineSegment;
+      }
+      if (ch === ';' || ch === '|') {
         return text.slice(startIdx, i);
       }
       if (ch === '&' && text[i + 1] === '&') {

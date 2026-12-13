@@ -21,11 +21,15 @@ export function decodeHtmlEntities(raw: string): string {
     .replace(/&nbsp;/gi, ' ')
     .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
       const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
+        ? String.fromCodePoint(code)
+        : '';
     })
     .replace(/&#(\d+);/g, (_, dec) => {
       const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
+        ? String.fromCodePoint(code)
+        : '';
     });
 }
 
@@ -693,7 +697,33 @@ export async function runUnifiedWebFetch(
     }
 
     const contentType = res.headers.get('content-type') || '';
-    const rawBody = (await res.text()).slice(0, 1_500_000);
+    const MAX_FETCH_BYTES = 2 * 1024 * 1024;
+    let rawBody = '';
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8', { fatal: false });
+      let bytesRead = 0;
+      try {
+        while (bytesRead < MAX_FETCH_BYTES) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          const remaining = MAX_FETCH_BYTES - bytesRead;
+          const chunk = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+          rawBody += decoder.decode(chunk, { stream: true });
+          bytesRead += chunk.byteLength;
+          if (bytesRead >= MAX_FETCH_BYTES) {
+            await reader.cancel().catch(() => {});
+            break;
+          }
+        }
+        rawBody += decoder.decode();
+      } finally {
+        reader.releaseLock();
+      }
+    } else {
+      rawBody = (await res.text()).slice(0, 1_500_000);
+    }
     let title = '';
     let text = rawBody;
 

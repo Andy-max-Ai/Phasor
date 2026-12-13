@@ -43,6 +43,16 @@ export async function consumeSseStream(params: {
     }
   };
 
+  const processLine = (line: string) => {
+    if (line === '') {
+      flush();
+    } else if (line.startsWith('event:')) {
+      currentEvent = line.slice(6).trim();
+    } else if (line.startsWith('data:')) {
+      dataLines.push(line.slice(5).replace(/^ /, ''));
+    }
+  };
+
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -51,13 +61,13 @@ export async function consumeSseStream(params: {
     buffer = lines.pop() ?? '';
 
     for (const line of lines) {
-      if (line === '') {
-        flush();
-      } else if (line.startsWith('event:')) {
-        currentEvent = line.slice(6).trim();
-      } else if (line.startsWith('data:')) {
-        dataLines.push(line.slice(5).trimStart());
-      }
+      processLine(line);
+    }
+  }
+  const trailing = buffer + decoder.decode();
+  if (trailing) {
+    for (const line of trailing.split(/\r?\n/)) {
+      processLine(line);
     }
   }
   flush();

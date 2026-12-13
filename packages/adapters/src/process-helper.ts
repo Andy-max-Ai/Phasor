@@ -521,6 +521,7 @@ export function buildSubprocessEnv(
       .filter(Boolean)
   );
   env.NO_PROXY = [...parts].join(',');
+  env.no_proxy = env.NO_PROXY;
 
   return env;
 }
@@ -545,7 +546,7 @@ export function resolveSpawnTarget(
 }
 
 export function isRateLimitText(text: string): boolean {
-  return /rate[\s_-]?limit|quota[\s_-]?(?:exceeded|exhausted|balance[\s_-]?exhausted)|no available credits|credit(?:s)?[\s_-]?exhausted|insufficient[\s_-]?credits|too many requests|429|usage limit|额度已?用尽|积分不足|请求过于频繁|触发限流/i.test(
+  return /rate[\s_-]?limit|quota[\s_-]?(?:exceeded|exhausted|balance[\s_-]?exhausted)|no available credits|credit(?:s)?[\s_-]?exhausted|insufficient[\s_-]?credits|too many requests|(?:http|status|code|error)\s*[:=]?\s*429\b|\b429\s+too many requests|usage limit|额度已?用尽|积分不足|请求过于频繁|触发限流/i.test(
     text
   );
 }

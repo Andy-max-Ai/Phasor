@@ -417,9 +417,10 @@ export default function (pi) {
           taskId: { type: 'string', description: 'Optional current Phasor task ID (auto-filled)' },
           mode: {
             type: 'string',
-            enum: ['parallel', 'pipeline'],
-            description: 'Execution mode: "parallel" runs all tasks simultaneously; "pipeline" chains them sequentially.'
+            enum: ['parallel', 'pipeline', 'dag', 'loop'],
+            description: 'Execution mode: "parallel", "pipeline", "dag" (with dependsOn), or "loop" (with maxRounds).'
           },
+          maxRounds: { type: 'number', description: 'Optional max rounds for loop mode (1-6)' },
           summary: { type: 'string', description: 'Short summary of this delegation batch' },
           tasks: {
             type: 'array',
@@ -436,7 +437,12 @@ export default function (pi) {
                   enum: ['readOnly', 'write'],
                   description: 'Use "readOnly" for reviews/analysis/greetings, "write" for code edits'
                 },
-                ref: { type: 'string', description: 'Short step label (e.g. backend-review)' }
+                ref: { type: 'string', description: 'Short step label (e.g. backend-review)' },
+                dependsOn: {
+                  type: 'array',
+                  items: { type: 'string' },
+                  description: 'Upstream ref IDs for dag mode'
+                }
               },
               required: ['agent', 'prompt']
             }
@@ -720,7 +726,11 @@ export const piAdapter: AgentAdapter = {
         providerSlug
       );
       const api =
-        ctx.providerConfig.protocol === 'anthropic' ? 'anthropic-messages' : 'openai-completions';
+        ctx.providerConfig.protocol === 'anthropic'
+          ? 'anthropic-messages'
+          : ctx.providerConfig.protocol === 'openai-responses'
+            ? 'openai-responses'
+            : 'openai-completions';
       const baseUrl =
         ctx.providerConfig.protocol === 'anthropic'
           ? normalizeAnthropicSdkBaseUrl(ctx.providerConfig.baseUrl)

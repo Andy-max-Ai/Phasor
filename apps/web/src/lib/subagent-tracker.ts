@@ -36,7 +36,13 @@ export function extractSubagentWorkers(
 ): SubagentWorkerState[] {
   const workers: SubagentWorkerState[] = [];
   const seenKeys = new Set<string>();
-  const workerByCallId = new Map<string, SubagentWorkerState>();
+  const workersByCallId = new Map<string, SubagentWorkerState[]>();
+  const registerWorkerCallId = (id: string, worker: SubagentWorkerState) => {
+    if (!id) return;
+    const list = workersByCallId.get(id);
+    if (list) list.push(worker);
+    else workersByCallId.set(id, [worker]);
+  };
 
   for (const node of nodes) {
     if (node.type !== 'tool_call' && node.type !== 'tool_result') continue;
@@ -53,8 +59,8 @@ export function extractSubagentWorkers(
 
     // Update completion state when a matching tool_result arrives (Pi, DSH, Claude, Codex, OpenCode).
     // Skip async launch acknowledgements that only return `{ conversationId }` (Antigravity background subagents).
-    if (node.type === 'tool_result' && callId && workerByCallId.has(callId)) {
-      const target = workerByCallId.get(callId)!;
+    if (node.type === 'tool_result' && callId && workersByCallId.has(callId)) {
+      const targets = workersByCallId.get(callId)!;
       const isAsyncLaunchAck = Boolean(
         parsed &&
           typeof (parsed.conversationId ?? parsed.conversation_id) === 'string' &&
@@ -63,21 +69,23 @@ export function extractSubagentWorkers(
           !parsed.status
       );
       if (!isAsyncLaunchAck) {
-        target.status = 'completed';
-        target.finishedAtMs = tsMs;
         const metaIds = Array.isArray(node.meta?.receiverThreadIds)
           ? (node.meta.receiverThreadIds as unknown[]).filter((x): x is string => typeof x === 'string')
           : [];
-        if (metaIds.length > 0) {
-          target.threadIds = [...new Set([...(target.threadIds ?? []), ...metaIds])];
-        }
         const rawOut = node.content.trim();
-        if (rawOut && !target.resultPreview) {
-          if (parsed) {
-            const textOut = String(parsed.output ?? parsed.summary ?? parsed.status ?? '').trim();
-            if (textOut) target.resultPreview = textOut.slice(0, 240);
-          } else {
-            target.resultPreview = rawOut.slice(0, 240);
+        const preview = rawOut
+          ? parsed
+            ? String(parsed.output ?? parsed.summary ?? parsed.status ?? '').trim().slice(0, 240)
+            : rawOut.slice(0, 240)
+          : '';
+        for (const target of targets) {
+          target.status = 'completed';
+          target.finishedAtMs = tsMs;
+          if (metaIds.length > 0) {
+            target.threadIds = [...new Set([...(target.threadIds ?? []), ...metaIds])];
+          }
+          if (preview && !target.resultPreview) {
+            target.resultPreview = preview;
           }
         }
       }
@@ -122,7 +130,7 @@ export function extractSubagentWorkers(
           const role = String(sa.role ?? sa.type_name ?? 'Subagent').trim() || 'Subagent';
           const typeName = String(sa.type_name ?? '').trim();
           const prompt = String(sa.initial_prompt ?? '').trim();
-          workers.push({
+          const worker: SubagentWorkerState = {
             id: `${baseKey}-${idx}`,
             callId: callId || undefined,
             role,
@@ -130,7 +138,9 @@ export function extractSubagentWorkers(
             prompt,
             status: runIsFinished ? 'completed' : 'running',
             startedAtMs: tsMs
-          });
+          };
+          workers.push(worker);
+          registerWorkerCallId(callId, worker);
         });
       } else {
         const params =
@@ -182,9 +192,7 @@ export function extractSubagentWorkers(
           startedAtMs: tsMs
         };
         workers.push(worker);
-        if (callId) {
-          workerByCallId.set(callId, worker);
-        }
+        registerWorkerCallId(callId, worker);
       }
       continue;
     }

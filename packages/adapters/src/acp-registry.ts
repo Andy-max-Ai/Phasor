@@ -24,29 +24,30 @@ export function normalizeAcpToolKind(rawKind?: string | null, toolName?: string 
   }
 
   const combined = `${k} ${(toolName ?? '').trim().toLowerCase()}`;
-  if (/(^|[\s._/-])(read|view|cat|list_dir|ls(?=$|[\s._/-])|inspect|open_file|get_file)/.test(combined)) {
+  const B = '(?=$|[\\s._/-])';
+  if (new RegExp(`(^|[\\s._/-])(think|plan|reason|todo|todo_write|todowrite)${B}`).test(combined)) {
+    return 'think';
+  }
+  if (new RegExp(`(^|[\\s._/-])(read|view|cat|list_dir|ls|open_file|get_file)${B}`).test(combined)) {
     return 'read';
   }
-  if (/(^|[\s._/-])(edit|write|replace|patch|create_file|multi_replace|apply_patch|ast_edit|notebook)/.test(combined)) {
+  if (new RegExp(`(^|[\\s._/-])(edit|write|replace|patch|create_file|multi_replace|apply_patch|ast_edit|notebook)${B}`).test(combined)) {
     return 'edit';
   }
-  if (/(^|[\s._/-])(delete|remove|rm|unlink)/.test(combined)) {
+  if (new RegExp(`(^|[\\s._/-])(delete|remove|rm|unlink)${B}`).test(combined)) {
     return 'delete';
   }
-  if (/(^|[\s._/-])(move|rename|mv)/.test(combined)) {
+  if (new RegExp(`(^|[\\s._/-])(move|rename|mv)${B}`).test(combined)) {
     return 'move';
   }
-  if (/(^|[\s._/-])(fetch|web|web_search|http|url|browse|curl)/.test(combined)) {
+  if (new RegExp(`(^|[\\s._/-])(fetch|web|web_search|http|url|browse|curl)${B}`).test(combined)) {
     return 'fetch';
   }
-  if (/(^|[\s._/-])(search|grep|glob|find|ripgrep|locate|query|lsp|ast_grep)/.test(combined)) {
+  if (new RegExp(`(^|[\\s._/-])(search|grep|glob|find|ripgrep|locate|query|lsp|ast_grep)${B}`).test(combined)) {
     return 'search';
   }
-  if (/(^|[\s._/-])(exec|execute|run_command|command|bash|shell|terminal|powershell|cmd|sh|eval)/.test(combined)) {
+  if (new RegExp(`(^|[\\s._/-])(exec|execute|run_command|command|bash|shell|terminal|powershell|cmd|sh|eval)${B}`).test(combined)) {
     return 'execute';
-  }
-  if (/(^|[\s._/-])(think|plan|reason|todo|todowrite)/.test(combined)) {
-    return 'think';
   }
   return 'other';
 }

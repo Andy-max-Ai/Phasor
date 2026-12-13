@@ -619,7 +619,7 @@ export function ComposerBox({
 
     const token =
       item.kind === 'specialist'
-        ? `@${locale === 'zh' ? item.preset.nameZh : item.preset.handle} `
+        ? `@${item.preset.handle} `
         : item.kind === 'agent'
           ? `@${item.agent.id} `
           : item.kind === 'snippet'

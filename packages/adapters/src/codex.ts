@@ -190,13 +190,15 @@ async function runCodexAppServer(ctx: AdapterRunContext, effectiveModel: string 
           flushStreams();
           const toolCallId = item?.id ? String(item.id) : undefined;
           const collabTool = String(item?.tool ?? 'spawn_agent');
-          const toolName =
-            collabTool === 'spawnAgent' || collabTool === 'spawn_agent'
-              ? 'spawn_agent'
-              : collabTool === 'sendInput' || collabTool === 'send_input'
-                ? 'send_message'
-                : collabTool === 'closeAgent' || collabTool === 'close_agent'
-                  ? 'manage_subagents'
+          const isSpawnTool = collabTool === 'spawnAgent' || collabTool === 'spawn_agent';
+          const toolName = isSpawnTool
+            ? 'spawn_agent'
+            : collabTool === 'sendInput' || collabTool === 'send_input'
+              ? 'send_message'
+              : collabTool === 'closeAgent' || collabTool === 'close_agent'
+                ? 'manage_subagents'
+                : collabTool === 'wait' || collabTool === 'waitAgent' || collabTool === 'wait_agent'
+                  ? 'subagent_supervisor'
                   : 'subagent';
           const promptStr = typeof item?.prompt === 'string' ? item.prompt : '';
           const agentRole = String(
@@ -208,7 +210,7 @@ async function runCodexAppServer(ctx: AdapterRunContext, effectiveModel: string 
             : [];
           ctx.emit({
             type: 'tool_call',
-            title: `Codex Subagent: ${agentRole}`,
+            title: isSpawnTool ? `Codex Subagent: ${agentRole}` : `Codex Tool: ${toolName}`,
             content: JSON.stringify(
               {
                 tool: collabTool,
@@ -222,9 +224,13 @@ async function runCodexAppServer(ctx: AdapterRunContext, effectiveModel: string 
             meta: {
               ...(toolCallId ? { toolCallId } : {}),
               toolName,
-              stepType: 'subagent',
-              subagentRole: agentRole,
-              subagentType: 'codex-subagent',
+              ...(isSpawnTool
+                ? {
+                    stepType: 'subagent',
+                    subagentRole: agentRole,
+                    subagentType: 'codex-subagent'
+                  }
+                : {}),
               ...(receiverThreadIds.length > 0 ? { receiverThreadIds } : {}),
               acpKind: 'other'
             }
@@ -572,11 +578,15 @@ async function runCodexAppServer(ctx: AdapterRunContext, effectiveModel: string 
     }
     ctx.onSessionId?.(activeThreadId);
 
+    const codexEffort =
+      ctx.reasoningEffort === 'max' || ctx.reasoningEffort === 'ultra'
+        ? 'xhigh'
+        : ctx.reasoningEffort;
     const turnRes = await client.request('turn/start', {
       threadId: activeThreadId,
       input: [{ type: 'text', text: ctx.prompt }],
       summary: 'detailed',
-      ...(ctx.reasoningEffort ? { effort: ctx.reasoningEffort } : {})
+      ...(codexEffort ? { effort: codexEffort } : {})
     });
     turnStarted = true;
     const turnObj = (turnRes.turn as { id?: string } | undefined) ?? {};
@@ -599,8 +609,12 @@ async function runCodexAppServer(ctx: AdapterRunContext, effectiveModel: string 
 
 async function runCodexExecFallback(ctx: AdapterRunContext, effectiveModel: string | null): Promise<void> {
   const modelArgs = effectiveModel ? ['-m', effectiveModel] : [];
-  const effortArgs = ctx.reasoningEffort
-    ? ['-c', `model_reasoning_effort="${ctx.reasoningEffort}"`, '-c', 'model_reasoning_summary="detailed"']
+  const codexEffort =
+    ctx.reasoningEffort === 'max' || ctx.reasoningEffort === 'ultra'
+      ? 'xhigh'
+      : ctx.reasoningEffort;
+  const effortArgs = codexEffort
+    ? ['-c', `model_reasoning_effort="${codexEffort}"`, '-c', 'model_reasoning_summary="detailed"']
     : ['-c', 'model_reasoning_summary="detailed"'];
   const effectiveMode = ctx.executionMode ?? 'full-auto';
   const sandboxArgs =

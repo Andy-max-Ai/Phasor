@@ -343,8 +343,9 @@ export function inspectSingleBuiltinSkill(params: {
   );
 
   const targets: AgentSkillTargetStatus[] = TARGET_DIR_SPECS.map((spec) => {
-    const skillFilePath = path.join(home, ...spec.relRoot, meta.dirName, 'SKILL.md');
-    const parentRoot = path.join(home, spec.relRoot[0]);
+    const skillsRoot = path.join(home, ...spec.relRoot);
+    const skillFilePath = path.join(skillsRoot, meta.dirName, 'SKILL.md');
+    const parentRoot = path.dirname(skillsRoot);
     const detected = Boolean(
       spec.alwaysDetected || availableAgentIds.has(spec.agentId) || fs.existsSync(parentRoot)
     );

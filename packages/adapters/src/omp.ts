@@ -199,7 +199,7 @@ export const ompAdapter: AgentAdapter = {
   transport: 'acp',
   tier: 'primary',
   acpProtocolMode: 'native_acp',
-  acpCommandArgs: ['acp'],
+  acpCommandArgs: ['--mode', 'acp', '--no-pty'],
   capabilities: {
     supportsEffort: true,
     supportsMode: true,

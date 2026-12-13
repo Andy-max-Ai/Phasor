@@ -1224,8 +1224,8 @@ export async function handleMcpJsonRpc(
     };
   }
 
-  // Notifications have no id and expect no response body
-  if (req.method === 'notifications/initialized' && req.id === undefined) {
+  // JSON-RPC 2.0 §4.1: All notifications (no id) expect no response body
+  if (req.id === undefined) {
     return null;
   }
 

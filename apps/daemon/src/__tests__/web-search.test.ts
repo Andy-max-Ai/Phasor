@@ -1,6 +1,7 @@
 import type { WebSearchSettings } from '@phasor/protocol';
 import { describe, expect, it } from 'vitest';
 import {
+  decodeHtmlEntities,
   htmlToReadableText,
   isBlockedFetchHost,
   parseBingHtmlResults,
@@ -90,5 +91,8 @@ describe('Unified Web Search Service', () => {
     const disabled = await runUnifiedWebSearch({ ...BASE_SETTINGS, enabled: false }, { query: 'test' });
     expect(disabled.ok).toBe(false);
     expect(disabled.providerUsed).toBe('disabled');
+
+    // Out-of-range numeric HTML entities must not throw RangeError
+    expect(decodeHtmlEntities('Hello &#9999999; &#x110000; &amp; world')).toBe('Hello   & world');
   });
 });

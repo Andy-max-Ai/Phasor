@@ -88,6 +88,15 @@ export const simulatorAdapter: AgentAdapter = {
       }
     }
 
+    if (activeMode === 'plan') {
+      ctx.emit({
+        type: 'message',
+        title: 'Simulator Plan Summary',
+        content: `Read-only plan mode active. Analyzed workspace \`${ctx.cwd}\` without writing files.`
+      });
+      return;
+    }
+
     fs.mkdirSync(outDir, { recursive: true });
     const absPath = path.join(ctx.cwd, relPath);
     const body = [

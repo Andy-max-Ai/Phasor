@@ -258,6 +258,9 @@ export const claudeAdapter: AgentAdapter = {
         cwd: ctx.cwd,
         env: buildSubprocessEnv({
           ...claudeEnvOverrides,
+          ...(target.command === process.execPath && process.versions.electron
+            ? { ELECTRON_RUN_AS_NODE: '1' }
+            : {}),
           ...(ctx.reasoningEffort
             ? {
                 CLAUDE_CODE_EFFORT_LEVEL:
@@ -272,6 +275,9 @@ export const claudeAdapter: AgentAdapter = {
         shell: target.shell,
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe']
+      });
+      child.stdin.on('error', () => {
+        // Prevent unhandled EPIPE/EOF errors when child exits while stdin is writing
       });
 
       const writeStdin = (payload: Record<string, unknown>) => {

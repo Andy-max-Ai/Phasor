@@ -71,7 +71,33 @@ function deriveTabTitle(url: string, isZh: boolean): string {
 function normalizeInputUrl(raw: string): string {
   const cleaned = raw.trim();
   if (!cleaned) return '';
-  return /^https?:\/\//i.test(cleaned) ? cleaned : `http://${cleaned}`;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cleaned) && !/^https?:/i.test(cleaned)) {
+    return '';
+  }
+  const candidate = /^https?:\/\//i.test(cleaned) ? cleaned : `http://${cleaned}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    if (
+      typeof window !== 'undefined' &&
+      window.location?.origin &&
+      parsed.origin === window.location.origin &&
+      parsed.pathname.startsWith('/api/')
+    ) {
+      return '';
+    }
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+function isSameOriginUrl(url: string): boolean {
+  try {
+    return typeof window !== 'undefined' && new URL(url).origin === window.location.origin;
+  } catch {
+    return true;
+  }
 }
 
 interface BrowserTabSurfaceProps {
@@ -215,6 +241,11 @@ function BrowserTabSurface({
             key={`${tab.id}-${tab.srcUrl}-${tab.reloadNonce}`}
             src={tab.srcUrl}
             title={tab.title || 'Phasor Live Preview'}
+            sandbox={
+              isSameOriginUrl(tab.srcUrl)
+                ? 'allow-scripts allow-forms allow-popups'
+                : 'allow-scripts allow-same-origin allow-forms allow-popups'
+            }
             className="h-full w-full border-0"
           />
         )
@@ -258,7 +289,7 @@ export function BrowserWorkbenchPane({
   const isElectron = Boolean(window.phasorDesktop?.isElectron);
 
   const [tabs, setTabs] = useState<BrowserTabItem[]>(() => {
-    const initialUrl = getPendingBrowserUrl() || task?.previewUrl || '';
+    const initialUrl = normalizeInputUrl(getPendingBrowserUrl() || task?.previewUrl || '');
     return [
       {
         id: createTabId(),
@@ -489,15 +520,16 @@ export function BrowserWorkbenchPane({
 
   // Sync task.previewUrl into the initial blank tab when switching tasks
   useEffect(() => {
-    if (!task?.previewUrl) return;
+    const safePreviewUrl = normalizeInputUrl(task?.previewUrl || '');
+    if (!safePreviewUrl) return;
     setTabs((prev) => {
       if (prev.length === 1 && !prev[0].srcUrl) {
         return [
           {
             ...prev[0],
-            srcUrl: task.previewUrl!,
-            currentUrl: task.previewUrl!,
-            title: deriveTabTitle(task.previewUrl!, isZh)
+            srcUrl: safePreviewUrl,
+            currentUrl: safePreviewUrl,
+            title: deriveTabTitle(safePreviewUrl, isZh)
           }
         ];
       }

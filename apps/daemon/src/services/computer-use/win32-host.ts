@@ -392,8 +392,10 @@ export class Win32UiaDriver implements ComputerDriver {
     }
     if (this.proc && !this.proc.killed && this.readyPromise) {
       await this.readyPromise;
-      this.touchIdleTimer();
-      return this.proc;
+      if (this.proc && !this.proc.killed) {
+        this.touchIdleTimer();
+        return this.proc;
+      }
     }
 
     const encoded = Buffer.from(PS_HOST_SCRIPT, 'utf16le').toString('base64');
@@ -402,6 +404,9 @@ export class Win32UiaDriver implements ComputerDriver {
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
       { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }
     );
+    child.stdin.on('error', () => {});
+    // Drain stderr so runtime warnings never fill the 64KB OS pipe buffer and deadlock PowerShell
+    child.stderr.resume();
     this.proc = child;
 
     let resolveReady!: () => void;
@@ -454,20 +459,32 @@ export class Win32UiaDriver implements ComputerDriver {
       }
     });
 
-    child.on('exit', () => {
+    const cleanupChild = (reason: string) => {
       clearTimeout(readyTimer);
+      try {
+        rl.close();
+      } catch {
+        // Ignore readline close error
+      }
       if (!isReady) {
-        rejectReady(new Error('Windows computer-use helper exited before becoming ready'));
+        rejectReady(new Error(reason));
       }
       for (const [id, item] of this.pending.entries()) {
         clearTimeout(item.timer);
-        item.reject(new Error('Windows computer-use helper exited unexpectedly'));
+        item.reject(new Error(reason));
         this.pending.delete(id);
       }
       if (this.proc === child) {
         this.proc = null;
         this.readyPromise = null;
       }
+    };
+
+    child.on('error', (err) => {
+      cleanupChild(`Windows computer-use helper spawn error: ${err.message}`);
+    });
+    child.on('exit', () => {
+      cleanupChild('Windows computer-use helper exited unexpectedly');
     });
 
     await this.readyPromise;

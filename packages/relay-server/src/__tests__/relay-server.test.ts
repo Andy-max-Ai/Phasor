@@ -97,4 +97,45 @@ describe('@phasor/relay-server', () => {
     clientWs.close();
     daemonWs.close();
   });
+
+  it('survives oversized frames without crashing and rejects client room-squatting before daemon connects', async () => {
+    const relay = await createRelayServer({
+      host: '127.0.0.1',
+      port: 0,
+      maxPayloadBytes: 1024
+    });
+    handles.push(relay);
+
+    const deviceId = 'phasor-dev-hardened';
+    const goodAuth = deriveRelayAuthToken(deviceId, 'super-secret-shared-key-for-e2ee-relay');
+
+    // Client connecting before daemon cannot squat a new room (returns 404)
+    const squatStatus = await new Promise<number>((resolve) => {
+      const clientBeforeDaemon = new WebSocket(
+        `${relay.wsUrl}?deviceId=${deviceId}&role=client&auth=${goodAuth}`
+      );
+      clientBeforeDaemon.on('unexpected-response', (_req, res) => resolve(res.statusCode ?? 0));
+      clientBeforeDaemon.on('open', () => {
+        clientBeforeDaemon.close();
+        resolve(200);
+      });
+    });
+    expect(squatStatus).toBe(404);
+
+    // Connect daemon, send oversized >maxPayloadBytes frame, and confirm relay server stays healthy
+    const daemonWs = new WebSocket(
+      `${relay.wsUrl}?deviceId=${deviceId}&role=daemon&auth=${goodAuth}`
+    );
+    await waitForMessage(daemonWs);
+
+    const closedP = new Promise<void>((resolve) => {
+      daemonWs.once('close', () => resolve());
+      daemonWs.once('error', () => resolve());
+    });
+    daemonWs.send(Buffer.alloc(4096, 0x41));
+    await closedP;
+
+    const health = (await (await fetch(`${relay.url}/health`)).json()) as { ok: boolean };
+    expect(health.ok).toBe(true);
+  });
 });

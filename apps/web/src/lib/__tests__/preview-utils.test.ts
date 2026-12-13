@@ -84,6 +84,12 @@ describe('previewUtils', () => {
     expect(cleaned).not.toContain('onload=');
     expect(cleaned).not.toContain('onclick=');
     expect(cleaned).toContain('<circle r="10"');
+
+    // Regression: slash/no-whitespace event handlers, nested scripts, SMIL <set>, and entity-obfuscated hrefs
+    const bypassed = sanitizeSvgMarkup(
+      '<svg/onload="alert(1)" viewBox="0 0 10 10"onmouseover="x()"><scr<script></script>ipt>evil()</script><set attributeName="onload" to="alert(1)"/><a href="&#106;avascript:alert(1)"><rect width="5" height="5"/></a></svg>'
+    );
+    expect(bypassed).not.toMatch(/onload|onmouseover|<script|<set|javascript:/i);
   });
 
   it('auto-previews self-contained HTML widgets while keeping short snippets in code mode', () => {

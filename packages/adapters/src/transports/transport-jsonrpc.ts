@@ -24,6 +24,7 @@ export interface JsonRpcClientOptions {
     params: Record<string, unknown>
   ) => Promise<Record<string, unknown>> | Record<string, unknown>;
   onStderrLine?: (line: string) => void;
+  onExit?: (code: number | null, err?: Error) => void;
 }
 
 /**
@@ -44,12 +45,19 @@ export class JsonRpcStdioClient {
 
   constructor(options: JsonRpcClientOptions) {
     const target = resolveSpawnTarget(options.command, options.args);
+    const spawnEnvOverrides =
+      target.command === process.execPath && process.versions.electron
+        ? { ...(options.envOverrides ?? {}), ELECTRON_RUN_AS_NODE: '1' }
+        : options.envOverrides;
     this.child = spawn(target.command, target.args, {
       cwd: options.cwd,
-      env: buildSubprocessEnv(options.envOverrides),
+      env: buildSubprocessEnv(spawnEnvOverrides),
       shell: target.shell,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
+    });
+    this.child.stdin.on('error', () => {
+      // Prevent unhandled EPIPE/EOF errors when child exits while stdin is writing
     });
 
     this.outRl = readline.createInterface({ input: this.child.stdout });
@@ -118,16 +126,27 @@ export class JsonRpcStdioClient {
     });
 
     this.exitPromise = new Promise<number>((resolve, reject) => {
-      this.child.on('error', reject);
+      this.child.on('error', (err) => {
+        this.closed = true;
+        for (const [, waiter] of this.pending) {
+          waiter.reject(err);
+        }
+        this.pending.clear();
+        options.onExit?.(null, err);
+        reject(err);
+      });
       this.child.on('close', (code) => {
         this.closed = true;
         for (const [, waiter] of this.pending) {
           waiter.reject(new Error(`${options.label} JSON-RPC process exited (code ${code ?? -1})`));
         }
         this.pending.clear();
+        options.onExit?.(code ?? null);
         resolve(code ?? 0);
       });
     });
+    // Attach default rejection handler immediately to prevent UnhandledPromiseRejection before close()
+    this.exitPromise.catch(() => {});
   }
 
   sendRaw(payload: Record<string, unknown>): void {

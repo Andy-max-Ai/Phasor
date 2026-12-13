@@ -147,13 +147,16 @@ async function runCodexAppServer(ctx: AdapterRunContext, effectiveModel: string 
 
   const providerSetup = await prepareCodexProvider(ctx);
 
-  const mcpConfigArgs = buildCodexMcpConfigArgs(ctx.mcpServers);
-  const client = new JsonRpcStdioClient({
-    command: 'codex',
-    args: [...mcpConfigArgs, ...providerSetup.configArgs, 'app-server'],
-    cwd: ctx.cwd,
-    envOverrides: providerSetup.envOverrides,
-    label: 'Codex app-server',
+  let turnStarted = false;
+  let client: JsonRpcStdioClient;
+  try {
+    const mcpConfigArgs = buildCodexMcpConfigArgs(ctx.mcpServers);
+    client = new JsonRpcStdioClient({
+      command: 'codex',
+      args: [...mcpConfigArgs, ...providerSetup.configArgs, 'app-server'],
+      cwd: ctx.cwd,
+      envOverrides: providerSetup.envOverrides,
+      label: 'Codex app-server',
     onNotification(method, params) {
       if (method === 'item/agentMessage/delta') {
         const delta = typeof params.delta === 'string' ? params.delta : '';
@@ -506,8 +509,19 @@ async function runCodexAppServer(ctx: AdapterRunContext, effectiveModel: string 
         sawRateLimit = true;
         ctx.emit({ type: 'rate_limited', title: 'Codex Quota Limit', content: line });
       }
+    },
+    onExit(code, err) {
+      if (!turnSettled) {
+        rejectTurn(
+          err ?? new Error(`Codex app-server exited unexpectedly before turn completion (code ${code ?? -1})`)
+        );
+      }
     }
   });
+  } catch (err) {
+    await providerSetup.close();
+    throw err;
+  }
 
   const onAbort = () => {
     if (activeThreadId && activeTurnId) {
@@ -564,11 +578,17 @@ async function runCodexAppServer(ctx: AdapterRunContext, effectiveModel: string 
       summary: 'detailed',
       ...(ctx.reasoningEffort ? { effort: ctx.reasoningEffort } : {})
     });
+    turnStarted = true;
     const turnObj = (turnRes.turn as { id?: string } | undefined) ?? {};
     activeTurnId = typeof turnObj.id === 'string' ? turnObj.id : null;
 
     await turnDone;
     if (sawRateLimit) return;
+  } catch (err) {
+    if (turnStarted && err instanceof Error) {
+      (err as Error & { codexTurnStarted?: boolean }).codexTurnStarted = true;
+    }
+    throw err;
   } finally {
     ctx.signal.removeEventListener('abort', onAbort);
     flushStreams();
@@ -772,6 +792,10 @@ export const codexAdapter: AgentAdapter = {
       if (isRateLimitText(errMsg)) {
         ctx.emit({ type: 'rate_limited', title: 'Codex Quota Limit', content: errMsg });
         return;
+      }
+      // Never re-run via exec fallback once a turn already started (non-idempotent edits/delegations)
+      if (err instanceof Error && (err as Error & { codexTurnStarted?: boolean }).codexTurnStarted) {
+        throw err;
       }
       ctx.emit({
         type: 'thought',

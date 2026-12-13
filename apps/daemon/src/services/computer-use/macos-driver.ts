@@ -64,6 +64,8 @@ export class MacOsSwiftComputerDriver implements ComputerDriver {
     if (this.proc && !this.proc.killed && this.proc.exitCode === null) return this.proc;
 
     const child = spawn(this.binPath, [], { stdio: ['pipe', 'pipe', 'pipe'] });
+    child.stdin.on('error', () => {});
+    child.stderr.resume();
     this.proc = child;
     const rl = readline.createInterface({ input: child.stdout });
     rl.on('line', (line) => {
@@ -81,13 +83,24 @@ export class MacOsSwiftComputerDriver implements ComputerDriver {
         // Ignore non-JSON lines
       }
     });
-    child.on('exit', () => {
+    const cleanupChild = (reason: string) => {
+      try {
+        rl.close();
+      } catch {
+        // Ignore
+      }
       if (this.proc === child) this.proc = null;
       for (const [id, call] of this.pending.entries()) {
         clearTimeout(call.timer);
-        call.reject(new Error('macOS computer-use helper exited unexpectedly.'));
+        call.reject(new Error(reason));
         this.pending.delete(id);
       }
+    };
+    child.on('error', (err) => {
+      cleanupChild(`macOS computer-use helper error: ${err.message}`);
+    });
+    child.on('exit', () => {
+      cleanupChild('macOS computer-use helper exited unexpectedly.');
     });
     return child;
   }

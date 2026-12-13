@@ -1827,11 +1827,16 @@ function ensureBrowserCaptureShim(dataDir: string): string {
   fs.mkdirSync(binDir, { recursive: true });
   if (process.platform === 'win32') {
     const cmdPath = path.join(binDir, 'capture-browser.cmd');
-    fs.writeFileSync(cmdPath, '@echo off\r\necho [PHASOR_AUTH_URL] %* 1>&2\r\n', 'utf8');
+    // Use quoted set + EnableDelayedExpansion so OAuth URLs containing '&' are never split or executed by cmd.exe
+    fs.writeFileSync(
+      cmdPath,
+      '@echo off\r\nsetlocal EnableDelayedExpansion\r\nset "PHASOR_URL=%~1"\r\nif not "!PHASOR_URL!"=="" echo [PHASOR_AUTH_URL] !PHASOR_URL! 1>&2\r\n',
+      'utf8'
+    );
     return cmdPath;
   }
   const shPath = path.join(binDir, 'capture-browser.sh');
-  fs.writeFileSync(shPath, '#!/bin/sh\necho "[PHASOR_AUTH_URL] $@" >&2\n', 'utf8');
+  fs.writeFileSync(shPath, '#!/bin/sh\nprintf "[PHASOR_AUTH_URL] %s\\n" "$1" >&2\n', 'utf8');
   fs.chmodSync(shPath, 0o755);
   return shPath;
 }
@@ -2067,6 +2072,7 @@ export function startAgentLoginFlow(params: {
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'pipe']
   });
+  child.stdin.on('error', () => {});
 
   let settled = false;
   let cancelled = false;

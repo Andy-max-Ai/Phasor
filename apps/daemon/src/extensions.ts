@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { killChildProcessTree, resolveSpawnTarget } from '@phasor/adapters';
 import type {
   ChannelWebhook,
   CreateSkillInput,
@@ -402,9 +403,14 @@ export async function probeMcpServer(target: {
   }
 
   return new Promise((resolve) => {
-    const child = spawn(target.command!, target.args ?? [], {
-      shell: process.platform === 'win32',
+    const resolvedTarget = resolveSpawnTarget(target.command!, target.args ?? []);
+    const child = spawn(resolvedTarget.command, resolvedTarget.args, {
+      shell: resolvedTarget.shell,
+      windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
+    });
+    child.stdin.on('error', () => {
+      // Prevent unhandled EPIPE/EOF if child exits early
     });
     let buf = '';
     let settled = false;
@@ -416,11 +422,7 @@ export async function probeMcpServer(target: {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        // Ignore kill error
-      }
+      killChildProcessTree(child);
       resolve({
         ok,
         latencyMs: Date.now() - started,
@@ -437,6 +439,9 @@ export async function probeMcpServer(target: {
     }, 4500);
 
     child.on('error', (err) => finish(false, err.message));
+    child.on('close', (code) => {
+      finish(false, stderrText.trim() || `MCP process exited unexpectedly (code ${code ?? -1})`);
+    });
     child.stderr.on('data', (d: Buffer) => {
       stderrText += d.toString('utf8').slice(0, 300);
     });
@@ -810,6 +815,21 @@ export async function testSshHost(profile: {
     };
   }
 
+  const safeUser = profile.user.trim();
+  const safeHost = profile.host.trim();
+  const safeIdentity = profile.identityFile?.trim() ?? '';
+  const validSshUser = /^[a-zA-Z0-9._-]+$/.test(safeUser) && !safeUser.startsWith('-');
+  const validSshHost = /^[a-zA-Z0-9._:[\]-]+$/.test(safeHost) && !safeHost.startsWith('-');
+  const validIdentity = !safeIdentity || !safeIdentity.startsWith('-');
+  if (!validSshUser || !validSshHost || !validIdentity) {
+    return {
+      ok: false,
+      latencyMs: Date.now() - started,
+      banner: 'Invalid SSH host, user, or identityFile parameter',
+      sshAuthOk: false
+    };
+  }
+
   const sshAuthOk = await new Promise<boolean>((resolve) => {
     const args = [
       '-o',
@@ -821,12 +841,12 @@ export async function testSshHost(profile: {
       '-p',
       String(profile.port || 22)
     ];
-    if (profile.identityFile?.trim()) {
-      args.push('-i', profile.identityFile.trim());
+    if (safeIdentity) {
+      args.push('-i', safeIdentity);
     }
-    args.push(`${profile.user}@${profile.host}`, 'echo', 'phasor-ready');
+    args.push('--', `${safeUser}@${safeHost}`, 'echo', 'phasor-ready');
 
-    const child = spawn('ssh', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('ssh', args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let stdout = '';
     let settled = false;
     const done = (ok: boolean) => {

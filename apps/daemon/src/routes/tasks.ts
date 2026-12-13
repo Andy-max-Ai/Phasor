@@ -522,7 +522,9 @@ export function registerTaskRoutes(
       'Content-Type': fileInfo.mimeType,
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'private, max-age=15',
-      'X-Content-Type-Options': 'nosniff'
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy':
+        "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self' data:; style-src 'unsafe-inline'"
     };
 
     if (rangeHeader && /^bytes=\d*-\d*$/i.test(rangeHeader.trim())) {

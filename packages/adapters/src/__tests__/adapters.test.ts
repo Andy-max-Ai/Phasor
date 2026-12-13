@@ -11,6 +11,7 @@ import {
   getAdapter,
   listAdapters
 } from '../index.js';
+import { unwrapWindowsCandidate } from '../process-helper.js';
 import { disposeAcpSessionPool, runAcpSession } from '../transports/acp.js';
 
 describe('@phasor/adapters', () => {
@@ -137,6 +138,22 @@ rl.on('line', (line) => {
       } catch {
         // Ignore Windows cwd handle release lag on temp cleanup
       }
+    }
+  });
+
+  it('unwraps %~dp0 Windows .cmd shims (e.g. dsh.cmd) to shell: false without cmd.exe injection risk', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'phasor-shim-test-'));
+    try {
+      const runnerPath = path.join(tmpDir, 'dsh-runner.cjs');
+      const cmdPath = path.join(tmpDir, 'dsh.cmd');
+      fs.writeFileSync(runnerPath, 'console.log("ok");\n', 'utf8');
+      fs.writeFileSync(cmdPath, '@echo off\r\nnode "%~dp0dsh-runner.cjs" %*\r\n', 'utf8');
+
+      const unwrapped = unwrapWindowsCandidate(cmdPath);
+      expect(unwrapped.shell).toBe(false);
+      expect(unwrapped.prefixArgs).toEqual([runnerPath]);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });

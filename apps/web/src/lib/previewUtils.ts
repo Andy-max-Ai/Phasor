@@ -262,14 +262,97 @@ ${heightReporter}
 </html>`;
 }
 
+const BLOCKED_SVG_TAGS = new Set([
+  'script',
+  'foreignobject',
+  'iframe',
+  'object',
+  'embed',
+  'set',
+  'animate',
+  'animatetransform',
+  'animatemotion',
+  'handler'
+]);
+
+function isUnsafeSvgUri(val: string): boolean {
+  const decoded = val
+    .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => {
+      const n = Number.parseInt(hex, 16);
+      return Number.isFinite(n) && n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '';
+    })
+    .replace(/&#(\d+);?/g, (_, dec) => {
+      const n = Number.parseInt(dec, 10);
+      return Number.isFinite(n) && n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '';
+    })
+    .replace(/[\u0000-\u0020]+/g, '')
+    .toLowerCase();
+  return (
+    decoded.startsWith('javascript:') ||
+    decoded.startsWith('vbscript:') ||
+    decoded.startsWith('data:') ||
+    decoded.startsWith('file:')
+  );
+}
+
 /**
- * Lightweight SVG sanitizer removing <script> tags and inline on* event handlers
- * before embedding an inline SVG preview in the host DOM.
+ * Sanitizes inline SVG markup before embedding in the host DOM by stripping executable
+ * tags (<script>, <foreignObject>, SMIL <set>/<animate>), all inline on* event handlers
+ * (including slash/no-whitespace variants), and unsafe href/xlink:href URIs.
  */
 export function sanitizeSvgMarkup(rawSvg: string): string {
-  return rawSvg
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/javascript:/gi, '');
+  if (typeof DOMParser !== 'undefined' && typeof XMLSerializer !== 'undefined') {
+    try {
+      const doc = new DOMParser().parseFromString(rawSvg, 'image/svg+xml');
+      if (!doc.querySelector('parsererror') && doc.documentElement?.tagName.toLowerCase() === 'svg') {
+        const cleanElement = (el: Element) => {
+          for (const child of Array.from(el.children)) {
+            if (BLOCKED_SVG_TAGS.has(child.tagName.toLowerCase())) {
+              child.remove();
+            } else {
+              cleanElement(child);
+            }
+          }
+          for (const attr of Array.from(el.attributes)) {
+            const name = attr.name.toLowerCase();
+            if (name.startsWith('on')) {
+              el.removeAttribute(attr.name);
+            } else if ((name === 'href' || name === 'xlink:href') && isUnsafeSvgUri(attr.value)) {
+              el.removeAttribute(attr.name);
+            }
+          }
+        };
+        cleanElement(doc.documentElement);
+        return new XMLSerializer().serializeToString(doc.documentElement);
+      }
+    } catch {
+      // Fall through to fixpoint sanitizer
+    }
+  }
+
+  let svg = rawSvg.replace(/<!--[\s\S]*?-->/g, '');
+  let prev = '';
+  for (let i = 0; i < 6 && svg !== prev; i += 1) {
+    prev = svg;
+    svg = svg
+      .replace(
+        /<(script|foreignObject|iframe|object|embed|set|animate|animateTransform|animateMotion|handler)\b[^>]*>[\s\S]*?<\/\1>/gi,
+        ''
+      )
+      .replace(
+        /<\/?(?:script|foreignObject|iframe|object|embed|set|animate|animateTransform|animateMotion|handler)\b[^>]*\/?>/gi,
+        ''
+      );
+  }
+  // Strip any on* attribute even when preceded by '/' or a closing quote without whitespace
+  svg = svg.replace(/(?:[\s/]|(?<=["']))on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+)/gi, '');
+  // Strip unsafe href / xlink:href URIs (including entity-obfuscated javascript: / data:)
+  svg = svg.replace(
+    /\b((?:xlink:)?href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+))/gi,
+    (full, name: string, dq?: string, sq?: string, bare?: string) => {
+      const val = dq ?? sq ?? bare ?? '';
+      return isUnsafeSvgUri(val) ? '' : `${name}="${val.replace(/"/g, '&quot;')}"`;
+    }
+  );
+  return svg;
 }

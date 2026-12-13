@@ -55,12 +55,32 @@ export function shellQuotePosix(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+export function assertSafeSshTarget(opts: {
+  host: string;
+  user: string;
+  identityFile?: string;
+}): void {
+  const user = opts.user.trim();
+  const host = opts.host.trim();
+  const id = opts.identityFile?.trim() ?? '';
+  if (!/^[a-zA-Z0-9._-]+$/.test(user) || user.startsWith('-')) {
+    throw new Error(`Invalid SSH user: "${opts.user}"`);
+  }
+  if (!/^[a-zA-Z0-9._:[\]-]+$/.test(host) || host.startsWith('-')) {
+    throw new Error(`Invalid SSH host: "${opts.host}"`);
+  }
+  if (id && id.startsWith('-')) {
+    throw new Error('Invalid SSH identityFile starting with "-"');
+  }
+}
+
 export function buildSshBaseArgs(profile: {
   host: string;
   port?: number;
   user: string;
   identityFile?: string;
 }): string[] {
+  assertSafeSshTarget(profile);
   const args = [
     '-o',
     'BatchMode=yes',
@@ -89,6 +109,7 @@ export function buildSshTunnelArgs(opts: {
   localPort: number;
   remotePort: number;
 }): string[] {
+  assertSafeSshTarget(opts);
   return [
     '-N',
     '-T',
@@ -97,7 +118,8 @@ export function buildSshTunnelArgs(opts: {
     ...buildSshBaseArgs(opts),
     '-L',
     `127.0.0.1:${opts.localPort}:127.0.0.1:${opts.remotePort}`,
-    `${opts.user}@${opts.host}`
+    '--',
+    `${opts.user.trim()}@${opts.host.trim()}`
   ];
 }
 
@@ -585,7 +607,7 @@ export class RemoteBridgeManager {
     // 1. Optional remote bootstrap over SSH
     if (target.autoBootstrap) {
       const checkScript = `node -e "fetch('http://127.0.0.1:${remotePort}/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null || curl -sf http://127.0.0.1:${remotePort}/api/health >/dev/null 2>&1`;
-      const probeRes = await runCommand('ssh', [...baseArgs, remoteDest, checkScript], 8000);
+      const probeRes = await runCommand('ssh', [...baseArgs, '--', remoteDest, checkScript], 8000);
 
       if (probeRes.code !== 0) {
         let launchCmd = target.remoteDaemonCommand?.trim() ?? '';
@@ -593,13 +615,13 @@ export class RemoteBridgeManager {
           const remoteBundle = '$HOME/.phasor/daemon/index.js';
           const existsRes = await runCommand(
             'ssh',
-            [...baseArgs, remoteDest, `test -f ${remoteBundle}`],
+            [...baseArgs, '--', remoteDest, `test -f ${remoteBundle}`],
             6000
           );
           if (existsRes.code !== 0) {
             const localBundle = resolveBundledDaemonPath();
             if (localBundle?.includes('bundle')) {
-              await runCommand('ssh', [...baseArgs, remoteDest, 'mkdir -p "$HOME/.phasor/daemon"'], 6000);
+              await runCommand('ssh', [...baseArgs, '--', remoteDest, 'mkdir -p "$HOME/.phasor/daemon"'], 6000);
               const scpArgs = [
                 '-o',
                 'BatchMode=yes',
@@ -608,6 +630,7 @@ export class RemoteBridgeManager {
                 '-P',
                 String(sshOpts.port),
                 ...(sshOpts.identityFile?.trim() ? ['-i', sshOpts.identityFile.trim()] : []),
+                '--',
                 localBundle,
                 `${remoteDest}:.phasor/daemon/index.js`
               ];
@@ -627,7 +650,7 @@ export class RemoteBridgeManager {
 
         const logFile = `/tmp/phasor-daemon-${remotePort}.log`;
         const bootScript = `nohup env PHASOR_HOST=127.0.0.1 PHASOR_PORT=${remotePort} PHASOR_DATA_DIR="$HOME/.phasor" ${launchCmd} >${logFile} 2>&1 </dev/null &`;
-        const bootRes = await runCommand('ssh', [...baseArgs, remoteDest, bootScript], 8000);
+        const bootRes = await runCommand('ssh', [...baseArgs, '--', remoteDest, bootScript], 8000);
         if (bootRes.code !== 0) {
           throw new Error(`Failed to bootstrap remote daemon on ${remoteDest}: ${bootRes.stderr || 'unknown error'}`);
         }
@@ -649,12 +672,28 @@ export class RemoteBridgeManager {
     });
 
     const tunnelProcess = spawn('ssh', tunnelArgs, {
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['ignore', 'ignore', 'pipe'],
       windowsHide: true
     });
 
     let tunnelStderr = '';
     let tunnelExited = false;
+    tunnelProcess.on('error', (err) => {
+      tunnelExited = true;
+      tunnelStderr += err.message;
+      const cur = this.connections.get(target.id);
+      if (cur && cur.tunnelProcess === tunnelProcess) {
+        cur.tunnelProcess = undefined;
+        cur.state = {
+          ...cur.state,
+          status: 'error',
+          localUrl: null,
+          localPort: null,
+          error: `SSH tunnel spawn error: ${err.message}`
+        };
+      }
+      this.log('warn', `SSH tunnel spawn error for ${target.id}: ${err.message}`);
+    });
     tunnelProcess.stderr?.on('data', (chunk: Buffer) => {
       tunnelStderr += chunk.toString('utf8');
     });

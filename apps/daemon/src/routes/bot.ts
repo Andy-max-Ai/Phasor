@@ -245,11 +245,28 @@ export function registerBotRoutes(app: Hono, runtime: PhasorRuntime): void {
     ) {
       return c.json({ error: 'Attachment not found' }, 404);
     }
-    const ext = path.extname(full).toLowerCase();
+    const realAttachDir = fs.realpathSync(attachDir);
+    const realFull = fs.realpathSync(full);
+    const relReal = path.relative(realAttachDir, realFull);
+    if (!relReal || relReal.startsWith('..') || path.isAbsolute(relReal)) {
+      return c.json({ error: 'Attachment not found' }, 404);
+    }
+    const ext = path.extname(realFull).toLowerCase();
     const contentType = ATTACHMENT_MIME_TYPES[ext] ?? 'application/octet-stream';
-    return new Response(fs.readFileSync(full), {
-      headers: { 'Content-Type': contentType, 'Cache-Control': 'private, max-age=86400' }
-    });
+    const forceDownload =
+      ext === '.html' || ext === '.htm' || ext === '.js' || ext === '.mjs' || ext === '.svg';
+    const headers: Record<string, string> = {
+      'Content-Type': contentType,
+      'Cache-Control': 'private, max-age=86400',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy':
+        "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"
+    };
+    if (forceDownload) {
+      const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_');
+      headers['Content-Disposition'] = `attachment; filename="${safeName}"`;
+    }
+    return new Response(fs.readFileSync(realFull), { headers });
   });
 
   app.post('/api/attachments/upload', async (c) => {

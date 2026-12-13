@@ -97,6 +97,14 @@ export async function createRelayServer(
   });
 
   server.on('upgrade', (request, socket, head) => {
+    socket.on('error', () => {
+      try {
+        socket.destroy();
+      } catch {
+        // Ignore socket cleanup errors
+      }
+    });
+
     const parsed = new URL(request.url ?? '/', `http://${request.headers.host ?? '127.0.0.1'}`);
     if (parsed.pathname !== '/ws' && parsed.pathname !== '/') {
       socket.destroy();
@@ -123,6 +131,11 @@ export async function createRelayServer(
         socket.destroy();
         return;
       }
+    } else if (role !== 'daemon') {
+      // Only an authenticated daemon may initialize a new device room to prevent client room-squatting
+      socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
+      socket.destroy();
+      return;
     } else if (rooms.size >= maxRooms) {
       socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
       socket.destroy();
@@ -130,8 +143,34 @@ export async function createRelayServer(
     }
 
     wss.handleUpgrade(request, socket, head, (ws) => {
+      ws.on('error', () => {
+        try {
+          ws.terminate();
+        } catch {
+          // Ignore ws cleanup errors
+        }
+      });
+
       let room = rooms.get(deviceId);
-      if (!room) {
+      if (room) {
+        // Re-verify authDigest synchronously inside handleUpgrade to eliminate TOCTOU upgrade race
+        if (!timingSafeDigestEqual(room.authDigest, authDigest)) {
+          try {
+            ws.close(1008, 'Forbidden');
+          } catch {
+            ws.terminate();
+          }
+          return;
+        }
+      } else {
+        if (role !== 'daemon' || rooms.size >= maxRooms) {
+          try {
+            ws.close(1008, role !== 'daemon' ? 'Daemon offline' : 'Server capacity reached');
+          } catch {
+            ws.terminate();
+          }
+          return;
+        }
         room = {
           deviceId,
           authDigest,
@@ -162,6 +201,15 @@ export async function createRelayServer(
           sendJson(client, { type: 'relay.peer', role: 'daemon', online: true });
         }
       } else {
+        const MAX_CLIENTS_PER_ROOM = 32;
+        if (room.clients.size >= MAX_CLIENTS_PER_ROOM) {
+          try {
+            ws.close(1013, 'Too many clients in room');
+          } catch {
+            ws.terminate();
+          }
+          return;
+        }
         room.clients.add(ws);
         sendJson(ws, {
           type: 'relay.ready',
@@ -182,14 +230,19 @@ export async function createRelayServer(
         if (!activeRoom) return;
         activeRoom.updatedAt = Date.now();
 
+        const MAX_BUFFERED_BYTES = maxPayloadBytes * 2;
         // Forward opaque ciphertext frames strictly between daemon <-> authorized clients
         if (role === 'daemon') {
           for (const client of activeRoom.clients) {
-            if (client.readyState === 1) {
+            if (client.readyState === 1 && client.bufferedAmount < MAX_BUFFERED_BYTES) {
               client.send(data, { binary: isBinary });
             }
           }
-        } else if (activeRoom.daemon && activeRoom.daemon.readyState === 1) {
+        } else if (
+          activeRoom.daemon &&
+          activeRoom.daemon.readyState === 1 &&
+          activeRoom.daemon.bufferedAmount < MAX_BUFFERED_BYTES
+        ) {
           activeRoom.daemon.send(data, { binary: isBinary });
         }
       });

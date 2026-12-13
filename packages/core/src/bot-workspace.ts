@@ -97,11 +97,40 @@ export function ensureBotWorkspaceFiles(
   }
 }
 
+function isPathInsideDir(rootDir: string, candidatePath: string): boolean {
+  const rel = path.relative(rootDir, candidatePath);
+  if (rel === '') return true;
+  return !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+function resolveDeepestExistingRealpath(targetPath: string): string | null {
+  let cur = path.resolve(targetPath);
+  while (true) {
+    if (fs.existsSync(cur)) {
+      try {
+        return fs.realpathSync(cur);
+      } catch {
+        return null;
+      }
+    }
+    const parent = path.dirname(cur);
+    if (parent === cur) return null;
+    cur = parent;
+  }
+}
+
 export function resolveSafeBotFilePath(workspaceDir: string, relPath: string): string {
   const normalizedRoot = path.resolve(workspaceDir);
   const candidate = path.resolve(normalizedRoot, relPath);
-  if (candidate !== normalizedRoot && !candidate.startsWith(normalizedRoot + path.sep)) {
+  if (!isPathInsideDir(normalizedRoot, candidate)) {
     throw new Error('Invalid file path outside bot workspace');
+  }
+  if (fs.existsSync(normalizedRoot)) {
+    const realRoot = fs.realpathSync(normalizedRoot);
+    const realTargetOrAncestor = resolveDeepestExistingRealpath(candidate);
+    if (!realTargetOrAncestor || !isPathInsideDir(realRoot, realTargetOrAncestor)) {
+      throw new Error('Invalid symlink path outside bot workspace');
+    }
   }
   return candidate;
 }

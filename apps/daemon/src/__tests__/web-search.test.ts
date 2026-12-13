@@ -94,5 +94,11 @@ describe('Unified Web Search Service', () => {
 
     // Out-of-range numeric HTML entities must not throw RangeError
     expect(decodeHtmlEntities('Hello &#9999999; &#x110000; &amp; world')).toBe('Hello   & world');
+    // Extended named HTML entities (Bing snippets, weather temperatures, punctuation)
+    expect(decodeHtmlEntities('1 天前&ensp;&middot;&ensp;24&deg;C &mdash; 多云&hellip;')).toBe(
+      '1 天前 · 24°C — 多云…'
+    );
+    // Single-pass decoding avoids double-unescaping
+    expect(decodeHtmlEntities('&amp;ensp; &amp;lt;')).toBe('&ensp; &lt;');
   });
 });

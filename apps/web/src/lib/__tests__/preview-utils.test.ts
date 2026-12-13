@@ -8,6 +8,7 @@ import {
   isInlineDocumentKind,
   isOpenApiDocument,
   parseCsvTable,
+  parsePptxSlideXml,
   parseTarBuffer,
   resolveMediaSrcUrl,
   sanitizeSvgMarkup,
@@ -176,14 +177,18 @@ describe('previewUtils', () => {
     expect(classifyMediaUrlKind('employees_mock.xlsx')).toBe('excel');
     expect(classifyMediaUrlKind('reports/q1.xls')).toBe('excel');
     expect(classifyMediaUrlKind('docs/spec.docx')).toBe('word');
+    expect(classifyMediaUrlKind('decks/review.pptx')).toBe('pptx');
     expect(classifyMediaUrlKind('whitepaper.pdf')).toBe('pdf');
     expect(classifyMediaUrlKind('exports/metrics.csv')).toBe('csv');
     expect(classifyMediaUrlKind('exports/data.tsv')).toBe('csv');
+    expect(classifyPreviewFileKind('decks/review.pptx')).toBe('pptx');
+    expect(isBinaryPreviewKind('pptx')).toBe(true);
     expect(isInlineDocumentKind('excel')).toBe(true);
+    expect(isInlineDocumentKind('pptx')).toBe(true);
     expect(isInlineDocumentKind('image')).toBe(false);
 
     const md = [
-      '已生成 `employees_mock.xlsx` 和 [季度报告](docs/q1.pdf)。',
+      '已生成 `employees_mock.xlsx`、`roadmap.pptx` 和 [季度报告](docs/q1.pdf)。',
       '![已内嵌](already.xlsx)',
       '```bash',
       'python make.py ignored_in_code.xlsx',
@@ -193,7 +198,47 @@ describe('previewUtils', () => {
 
     expect(extractInlineDocumentRefs(md)).toEqual([
       { rawPath: 'employees_mock.xlsx', kind: 'excel' },
+      { rawPath: 'roadmap.pptx', kind: 'pptx' },
       { rawPath: 'docs/q1.pdf', kind: 'pdf' }
     ]);
+  });
+
+  it('parses OOXML PPTX slide XML into structured title, bullets, tables, notes, and image rIds', () => {
+    const slideXml = `
+      <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+             xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+             xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+        <p:cSld><p:spTree>
+          <p:sp>
+            <p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>
+            <p:txBody><a:p><a:r><a:t>Q4 &amp; Roadmap</a:t></a:r></a:p></p:txBody>
+          </p:sp>
+          <p:sp>
+            <p:nvSpPr><p:nvPr/></p:nvSpPr>
+            <p:txBody>
+              <a:p><a:r><a:t>Launch Excel &amp; PPTX preview</a:t></a:r></a:p>
+              <a:p><a:r><a:t>Split bundle chunks</a:t></a:r></a:p>
+            </p:txBody>
+          </p:sp>
+          <p:graphicFrame>
+            <a:tbl>
+              <a:tr><a:tc><a:txBody><a:p><a:r><a:t>Feature</a:t></a:r></a:p></a:txBody></a:tc><a:tc><a:txBody><a:p><a:r><a:t>Status</a:t></a:r></a:p></a:txBody></a:tc></a:tr>
+              <a:tr><a:tc><a:txBody><a:p><a:r><a:t>PPTX</a:t></a:r></a:p></a:txBody></a:tc><a:tc><a:txBody><a:p><a:r><a:t>Done</a:t></a:r></a:p></a:txBody></a:tc></a:tr>
+            </a:tbl>
+          </p:graphicFrame>
+          <p:pic><p:blipFill><a:blip r:embed="rId2"/></p:blipFill></p:pic>
+        </p:spTree></p:cSld>
+      </p:sld>
+    `;
+    const notesXml = `<p:notes xmlns:p="urn:p" xmlns:a="urn:a"><a:p><a:r><a:t>Highlight bundle drop</a:t></a:r></a:p><a:p><a:r><a:t>1</a:t></a:r></a:p></p:notes>`;
+    const slide = parsePptxSlideXml(slideXml, 1, notesXml);
+    expect(slide).toEqual({
+      index: 1,
+      title: 'Q4 & Roadmap',
+      paragraphs: ['Launch Excel & PPTX preview', 'Split bundle chunks'],
+      tables: [[['Feature', 'Status'], ['PPTX', 'Done']]],
+      notes: 'Highlight bundle drop',
+      imageRIds: ['rId2']
+    });
   });
 });

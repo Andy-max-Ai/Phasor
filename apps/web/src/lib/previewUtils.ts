@@ -11,6 +11,7 @@ export type PreviewFileKind =
   | 'jsx'
   | 'excel'
   | 'word'
+  | 'pptx'
   | 'database'
   | 'model3d'
   | 'font'
@@ -24,6 +25,7 @@ const STRUCTURED_EXTS = new Set(['.json', '.jsonc', '.yaml', '.yml', '.toml']);
 const JSX_EXTS = new Set(['.jsx', '.tsx']);
 const EXCEL_EXTS = new Set(['.xlsx', '.xls']);
 const WORD_EXTS = new Set(['.docx']);
+const PPTX_EXTS = new Set(['.pptx']);
 const DATABASE_EXTS = new Set(['.db', '.sqlite', '.sqlite3', '.duckdb']);
 const MODEL3D_EXTS = new Set(['.glb', '.gltf', '.stl', '.obj']);
 const FONT_EXTS = new Set(['.ttf', '.otf', '.woff', '.woff2']);
@@ -54,6 +56,7 @@ export function classifyPreviewFileKind(filePath: string | null | undefined): Pr
   if (JSX_EXTS.has(ext)) return 'jsx';
   if (EXCEL_EXTS.has(ext)) return 'excel';
   if (WORD_EXTS.has(ext)) return 'word';
+  if (PPTX_EXTS.has(ext)) return 'pptx';
   if (DATABASE_EXTS.has(ext)) return 'database';
   if (MODEL3D_EXTS.has(ext)) return 'model3d';
   if (FONT_EXTS.has(ext)) return 'font';
@@ -69,6 +72,7 @@ export function isBinaryPreviewKind(kind: PreviewFileKind): boolean {
     kind === 'pdf' ||
     kind === 'excel' ||
     kind === 'word' ||
+    kind === 'pptx' ||
     kind === 'database' ||
     kind === 'model3d' ||
     kind === 'font' ||
@@ -149,8 +153,8 @@ export function parseTarBuffer(bytes: Uint8Array): ArchiveEntryItem[] {
   return entries;
 }
 
-export type InlineMediaUrlKind = 'image' | 'video' | 'audio' | 'excel' | 'word' | 'pdf' | 'csv';
-export type InlineDocumentUrlKind = 'excel' | 'word' | 'pdf' | 'csv';
+export type InlineMediaUrlKind = 'image' | 'video' | 'audio' | 'excel' | 'word' | 'pptx' | 'pdf' | 'csv';
+export type InlineDocumentUrlKind = 'excel' | 'word' | 'pptx' | 'pdf' | 'csv';
 
 export function classifyMediaUrlKind(rawUrl: string): InlineMediaUrlKind {
   const clean = rawUrl.trim();
@@ -162,13 +166,136 @@ export function classifyMediaUrlKind(rawUrl: string): InlineMediaUrlKind {
   if (AUDIO_EXTS.has(ext)) return 'audio';
   if (EXCEL_EXTS.has(ext)) return 'excel';
   if (WORD_EXTS.has(ext)) return 'word';
+  if (PPTX_EXTS.has(ext)) return 'pptx';
   if (ext === '.pdf') return 'pdf';
   if (ext === '.csv' || ext === '.tsv') return 'csv';
   return 'image';
 }
 
 export function isInlineDocumentKind(kind: InlineMediaUrlKind): kind is InlineDocumentUrlKind {
-  return kind === 'excel' || kind === 'word' || kind === 'pdf' || kind === 'csv';
+  return (
+    kind === 'excel' ||
+    kind === 'word' ||
+    kind === 'pptx' ||
+    kind === 'pdf' ||
+    kind === 'csv'
+  );
+}
+
+export interface ParsedPptxSlide {
+  index: number;
+  title: string;
+  paragraphs: string[];
+  tables: string[][][];
+  notes: string;
+  imageRIds: string[];
+}
+
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&amp;/g, '&');
+}
+
+function extractParagraphTexts(xmlFragment: string): string[] {
+  const paragraphs: string[] = [];
+  const pRe = /<a:p\b[^>]*>([\s\S]*?)<\/a:p>/gi;
+  let pm: RegExpExecArray | null;
+  while ((pm = pRe.exec(xmlFragment)) !== null) {
+    const pInner = pm[1] ?? '';
+    const runs: string[] = [];
+    const tRe = /<a:t\b[^>]*>([\s\S]*?)<\/a:t>/gi;
+    let tm: RegExpExecArray | null;
+    while ((tm = tRe.exec(pInner)) !== null) {
+      runs.push(decodeXmlEntities(tm[1] ?? ''));
+    }
+    const joined = runs.join('').replace(/\s+/g, ' ').trim();
+    if (joined) paragraphs.push(joined);
+  }
+  return paragraphs;
+}
+
+/**
+ * Pure parser for OOXML PowerPoint slide XML (`ppt/slides/slideN.xml`) and optional notes XML.
+ * Extracts slide title, body paragraphs, tables, speaker notes, and embedded image relationship IDs.
+ */
+export function parsePptxSlideXml(
+  slideXml: string,
+  index: number,
+  notesXml?: string
+): ParsedPptxSlide {
+  const tables: string[][][] = [];
+  const withoutTables = slideXml.replace(/<a:tbl\b[^>]*>([\s\S]*?)<\/a:tbl>/gi, (tableBlock) => {
+    const rows: string[][] = [];
+    const trRe = /<a:tr\b[^>]*>([\s\S]*?)<\/a:tr>/gi;
+    let trm: RegExpExecArray | null;
+    while ((trm = trRe.exec(tableBlock)) !== null) {
+      const cells: string[] = [];
+      const tcRe = /<a:tc\b[^>]*>([\s\S]*?)<\/a:tc>/gi;
+      let tcm: RegExpExecArray | null;
+      while ((tcm = tcRe.exec(trm[1] ?? '')) !== null) {
+        cells.push(extractParagraphTexts(tcm[1] ?? '').join(' '));
+      }
+      if (cells.length > 0) rows.push(cells);
+    }
+    if (rows.length > 0) tables.push(rows);
+    return '';
+  });
+
+  let title = '';
+  const bodyParagraphs: string[] = [];
+  const spRe = /<p:sp\b[^>]*>([\s\S]*?)<\/p:sp>/gi;
+  let spm: RegExpExecArray | null;
+  let matchedAnyShape = false;
+  while ((spm = spRe.exec(withoutTables)) !== null) {
+    matchedAnyShape = true;
+    const shapeXml = spm[1] ?? '';
+    const texts = extractParagraphTexts(shapeXml);
+    if (texts.length === 0) continue;
+    const isTitleShape = /<p:ph\b[^>]*type="(?:title|ctrTitle)"/i.test(shapeXml);
+    if (isTitleShape && !title) {
+      title = texts.join(' ');
+    } else {
+      bodyParagraphs.push(...texts);
+    }
+  }
+  if (!matchedAnyShape) {
+    const allTexts = extractParagraphTexts(withoutTables);
+    if (allTexts.length > 0) {
+      title = allTexts[0] ?? '';
+      bodyParagraphs.push(...allTexts.slice(1));
+    }
+  } else if (!title && bodyParagraphs.length > 0) {
+    title = bodyParagraphs.shift() ?? '';
+  }
+
+  const imageRIds: string[] = [];
+  const blipRe = /<a:blip\b[^>]*r:embed="([^"]+)"/gi;
+  let bm: RegExpExecArray | null;
+  while ((bm = blipRe.exec(slideXml)) !== null) {
+    const rid = bm[1]?.trim();
+    if (rid && !imageRIds.includes(rid)) imageRIds.push(rid);
+  }
+
+  const notes = notesXml
+    ? extractParagraphTexts(notesXml)
+        .filter((line) => !/^\d+$/.test(line))
+        .join('\n')
+    : '';
+
+  return {
+    index,
+    title,
+    paragraphs: bodyParagraphs,
+    tables,
+    notes,
+    imageRIds
+  };
 }
 
 /**

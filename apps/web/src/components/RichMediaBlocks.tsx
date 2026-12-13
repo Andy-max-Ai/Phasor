@@ -4,6 +4,7 @@ import {
   ArrowUp,
   ArrowUpRight,
   Check,
+  ChevronDown,
   Code2,
   Copy,
   Download,
@@ -18,6 +19,7 @@ import {
   Monitor,
   Music,
   Pin,
+  Presentation,
   RefreshCw,
   RotateCcw,
   Save,
@@ -1643,39 +1645,43 @@ export function PdfEmbedPreview({
   src,
   fileName,
   onOpenExternal,
+  embedded = false,
   isZh = true
 }: {
   src: string;
   fileName: string;
   onOpenExternal?: () => void;
+  embedded?: boolean;
   isZh?: boolean;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-slate-100">
-      <div className="flex items-center justify-between border-b border-slate-200 bg-white px-3 py-1.5 text-[11px] text-slate-600">
-        <span className="truncate font-medium">{fileName}</span>
-        <div className="flex items-center gap-1.5">
-          <a
-            href={src}
-            download={fileName}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <Download className="h-3 w-3" />
-            <span>{isZh ? '下载 PDF' : 'Download'}</span>
-          </a>
-          {onOpenExternal && (
-            <button
-              type="button"
-              onClick={onOpenExternal}
+      {!embedded && (
+        <div className="flex items-center justify-between border-b border-slate-200 bg-white px-3 py-1.5 text-[11px] text-slate-600">
+          <span className="truncate font-medium">{fileName}</span>
+          <div className="flex items-center gap-1.5">
+            <a
+              href={src}
+              download={fileName}
               className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-medium text-slate-700 hover:bg-slate-50"
             >
-              <ExternalLink className="h-3 w-3" />
-              <span>{isZh ? '外部打开' : 'Open Externally'}</span>
-            </button>
-          )}
+              <Download className="h-3 w-3" />
+              <span>{isZh ? '下载 PDF' : 'Download'}</span>
+            </a>
+            {onOpenExternal && (
+              <button
+                type="button"
+                onClick={onOpenExternal}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <ExternalLink className="h-3 w-3" />
+                <span>{isZh ? '外部打开' : 'Open Externally'}</span>
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
       <iframe
         ref={iframeRef}
         src={src}
@@ -1691,6 +1697,9 @@ const LazyExcelPreview = lazy(() =>
 );
 const LazyWordDocxPreview = lazy(() =>
   import('./previews/BinaryFilePreviews').then((m) => ({ default: m.WordDocxPreview }))
+);
+const LazyPptxPreview = lazy(() =>
+  import('./previews/BinaryFilePreviews').then((m) => ({ default: m.PptxPreview }))
 );
 
 function InlineCsvUrlPreview({
@@ -1764,6 +1773,11 @@ const DOC_BADGE_META: Record<
     badgeClass: 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70',
     heightClass: 'h-[360px]'
   },
+  pptx: {
+    tag: 'PPTX',
+    badgeClass: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200/70',
+    heightClass: 'h-[380px]'
+  },
   pdf: {
     tag: 'PDF',
     badgeClass: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200/70',
@@ -1789,9 +1803,17 @@ export function InlineDocumentPreviewCard({
   isZh?: boolean;
 }) {
   const [fullscreen, setFullscreen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [availability, setAvailability] = useState<'checking' | 'available' | 'missing'>(
     silentOnNotFound ? 'checking' : 'available'
   );
+
+  const effectiveSrc = useMemo(() => {
+    if (reloadNonce === 0) return src;
+    const sep = src.includes('?') ? '&' : '?';
+    return `${src}${sep}_r=${reloadNonce}`;
+  }, [src, reloadNonce]);
 
   useEffect(() => {
     if (!silentOnNotFound) {
@@ -1802,7 +1824,7 @@ export function InlineDocumentPreviewCard({
     setAvailability('checking');
     void (async () => {
       try {
-        const res = await fetch(src, { headers: { Range: 'bytes=0-0' } });
+        const res = await fetch(effectiveSrc, { headers: { Range: 'bytes=0-0' } });
         if (!cancelled) {
           setAvailability(res.ok || res.status === 206 ? 'available' : 'missing');
         }
@@ -1813,7 +1835,7 @@ export function InlineDocumentPreviewCard({
     return () => {
       cancelled = true;
     };
-  }, [src, silentOnNotFound]);
+  }, [effectiveSrc, silentOnNotFound]);
 
   if (availability !== 'available') {
     return null;
@@ -1826,8 +1848,9 @@ export function InlineDocumentPreviewCard({
       .pop() || 'document';
   const displayTitle = label && label.trim() ? label.trim() : fileName;
   const meta = DOC_BADGE_META[kind];
+  const needsHeaderDownload = kind === 'word' || kind === 'pdf' || kind === 'csv';
 
-  const renderPreviewBody = () => {
+  const renderPreviewBody = (isModal = false) => {
     if (kind === 'excel') {
       return (
         <Suspense
@@ -1838,7 +1861,7 @@ export function InlineDocumentPreviewCard({
             </div>
           }
         >
-          <LazyExcelPreview src={src} fileName={fileName} isZh={isZh} />
+          <LazyExcelPreview src={effectiveSrc} fileName={fileName} embedded={!isModal} isZh={isZh} />
         </Suspense>
       );
     }
@@ -1852,14 +1875,28 @@ export function InlineDocumentPreviewCard({
             </div>
           }
         >
-          <LazyWordDocxPreview src={src} fileName={fileName} isZh={isZh} />
+          <LazyWordDocxPreview src={effectiveSrc} fileName={fileName} embedded={!isModal} isZh={isZh} />
+        </Suspense>
+      );
+    }
+    if (kind === 'pptx') {
+      return (
+        <Suspense
+          fallback={
+            <div className="flex h-full items-center justify-center gap-2 text-xs text-slate-400">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>{isZh ? '正在加载 PPTX 幻灯片…' : 'Loading PPTX deck…'}</span>
+            </div>
+          }
+        >
+          <LazyPptxPreview src={effectiveSrc} fileName={fileName} embedded={!isModal} isZh={isZh} />
         </Suspense>
       );
     }
     if (kind === 'pdf') {
-      return <PdfEmbedPreview src={src} fileName={fileName} isZh={isZh} />;
+      return <PdfEmbedPreview src={effectiveSrc} fileName={fileName} embedded={!isModal} isZh={isZh} />;
     }
-    return <InlineCsvUrlPreview src={src} fileName={fileName} isZh={isZh} />;
+    return <InlineCsvUrlPreview src={effectiveSrc} fileName={fileName} isZh={isZh} />;
   };
 
   return (
@@ -1872,6 +1909,8 @@ export function InlineDocumentPreviewCard({
             >
               {kind === 'excel' || kind === 'csv' ? (
                 <FileSpreadsheet className="h-3 w-3" />
+              ) : kind === 'pptx' ? (
+                <Presentation className="h-3 w-3" />
               ) : (
                 <FileText className="h-3 w-3" />
               )}
@@ -1881,7 +1920,25 @@ export function InlineDocumentPreviewCard({
               {displayTitle}
             </span>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setReloadNonce((n) => n + 1)}
+              title={isZh ? '重新加载最新文件' : 'Reload latest file'}
+              className="inline-flex items-center rounded-lg border border-transparent p-1 text-slate-400 transition hover:border-slate-200 hover:bg-white hover:text-slate-700"
+            >
+              <RefreshCw className="h-3 w-3" />
+            </button>
+            {needsHeaderDownload && (
+              <a
+                href={effectiveSrc}
+                download={fileName}
+                className="inline-flex items-center gap-1 rounded-lg border border-transparent px-2 py-0.5 text-[11px] font-medium text-slate-500 transition hover:border-slate-200 hover:bg-white hover:text-slate-800"
+              >
+                <Download className="h-3 w-3" />
+                <span className="hidden sm:inline">{isZh ? '下载' : 'Download'}</span>
+              </a>
+            )}
             <button
               type="button"
               onClick={() => setFullscreen(true)}
@@ -1900,11 +1957,23 @@ export function InlineDocumentPreviewCard({
                 <ArrowUpRight className="h-3 w-3" />
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setCollapsed((v) => !v)}
+              title={collapsed ? (isZh ? '展开预览' : 'Expand preview') : isZh ? '折叠预览' : 'Collapse preview'}
+              className="inline-flex items-center gap-0.5 rounded-lg border border-transparent px-1.5 py-0.5 text-[11px] font-medium text-slate-500 transition hover:border-slate-200 hover:bg-white hover:text-slate-800"
+            >
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform duration-200 ${collapsed ? '-rotate-90' : ''}`}
+              />
+            </button>
           </div>
         </div>
-        <div className={`flex ${meta.heightClass} min-h-0 flex-col overflow-hidden bg-white`}>
-          {renderPreviewBody()}
-        </div>
+        {!collapsed && (
+          <div className={`flex ${meta.heightClass} min-h-0 flex-col overflow-hidden bg-white`}>
+            {renderPreviewBody(false)}
+          </div>
+        )}
       </div>
 
       <PreviewModalPortal
@@ -1912,7 +1981,7 @@ export function InlineDocumentPreviewCard({
         onClose={() => setFullscreen(false)}
         title={displayTitle}
       >
-        <div className="flex h-full min-h-0 flex-col bg-white">{renderPreviewBody()}</div>
+        <div className="flex h-full min-h-0 flex-col bg-white">{renderPreviewBody(true)}</div>
       </PreviewModalPortal>
     </>
   );

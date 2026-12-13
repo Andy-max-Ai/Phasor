@@ -1,5 +1,5 @@
-import { Check, Copy, ExternalLink } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Copy, ExternalLink, Loader2 } from 'lucide-react';
+import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { buildRawMediaUrl } from '../api';
 import { useI18n } from '../i18n';
 import { isLikelyCodeFileRef, parseFileReference } from '../lib/file-ref';
@@ -12,8 +12,6 @@ import {
 import { isGfmHtmlBlockStart, sanitizeGfmHtmlSnippet } from '../lib/markdown-html';
 import { useHighlightedCode } from '../lib/syntaxHighlight';
 import { usePhasorStore } from '../store';
-import { JsxWidgetPreview } from './previews/JsxWidgetPreview';
-import { StructuredDataPreview } from './previews/StructuredDataPreview';
 import {
   HtmlWidgetPreviewBlock,
   InlineAudioCard,
@@ -24,6 +22,13 @@ import {
   MermaidDiagramBlock,
   SvgPreviewBlock
 } from './RichMediaBlocks';
+
+const LazyJsxWidgetPreview = lazy(() =>
+  import('./previews/JsxWidgetPreview').then((m) => ({ default: m.JsxWidgetPreview }))
+);
+const LazyStructuredDataPreview = lazy(() =>
+  import('./previews/StructuredDataPreview').then((m) => ({ default: m.StructuredDataPreview }))
+);
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false);
@@ -97,6 +102,7 @@ interface InlineRenderCtx {
   onOpenFile?: (filePath: string) => void;
   taskId?: string | null;
   workspaceFiles?: string[];
+  mediaCacheVersion?: string;
   isZh?: boolean;
 }
 
@@ -210,7 +216,7 @@ function renderInlineSegment(
       const resolvedHref = isRemoteOrData
         ? rawHref
         : parseFileReference(rawHref, { workspaceFiles: ctx.workspaceFiles }).path || rawHref;
-      const mediaSrc = buildRawMediaUrl(resolvedHref, taskId);
+      const mediaSrc = buildRawMediaUrl(resolvedHref, taskId, ctx.mediaCacheVersion);
       const mediaKind = classifyMediaUrlKind(resolvedHref);
       if (mediaKind === 'video') {
         tokens.push(
@@ -657,9 +663,26 @@ export function MarkdownView({
   const workspaceFiles = usePhasorStore((s) =>
     resolvedTaskId ? s.filesByTask[resolvedTaskId] : undefined
   );
+  const mediaCacheVersion = usePhasorStore((s) => {
+    if (!resolvedTaskId) return '';
+    const runs = s.runsByTask[resolvedTaskId];
+    const lastEnded = runs
+      ? [...runs].reverse().find((r) => Boolean(r.endedAt))?.endedAt ?? ''
+      : '';
+    const fileCount = s.filesByTask[resolvedTaskId]?.length ?? 0;
+    const diffEntry = s.diffByTask[resolvedTaskId];
+    const diffSig = `${diffEntry?.changedFiles?.length ?? 0}:${diffEntry?.diff?.length ?? 0}`;
+    return `${fileCount}:${diffSig}:${lastEnded}`;
+  });
   const inlineCtx = useMemo<InlineRenderCtx>(
-    () => ({ onOpenFile, taskId: resolvedTaskId, workspaceFiles, isZh }),
-    [onOpenFile, resolvedTaskId, workspaceFiles, isZh]
+    () => ({
+      onOpenFile,
+      taskId: resolvedTaskId,
+      workspaceFiles,
+      mediaCacheVersion,
+      isZh
+    }),
+    [onOpenFile, resolvedTaskId, workspaceFiles, mediaCacheVersion, isZh]
   );
 
   const sanitizedContent = useMemo(
@@ -793,20 +816,38 @@ export function MarkdownView({
           lowerLang === 'react-preview'
         ) {
           return (
-            <JsxWidgetPreview
+            <Suspense
               key={idx}
-              code={seg.body}
-              lang={lowerLang.startsWith('jsx') ? 'jsx' : 'tsx'}
-              isStreaming={Boolean(seg.unclosed)}
-              isZh={isZh}
-            />
+              fallback={
+                <div className="my-2 flex items-center gap-2 rounded-2xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-4 text-xs text-slate-400">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>{isZh ? '正在加载组件预览…' : 'Loading component preview…'}</span>
+                </div>
+              }
+            >
+              <LazyJsxWidgetPreview
+                code={seg.body}
+                lang={lowerLang.startsWith('jsx') ? 'jsx' : 'tsx'}
+                isStreaming={Boolean(seg.unclosed)}
+                isZh={isZh}
+              />
+            </Suspense>
           );
         }
         if (lowerLang === 'openapi' || lowerLang === 'swagger') {
           const guessedFormat = seg.body.trim().startsWith('{') ? 'json' : 'yaml';
           return (
             <div key={idx} className="my-2 max-h-[520px] overflow-hidden rounded-2xl border border-slate-200/90 shadow-2xs">
-              <StructuredDataPreview content={seg.body} format={guessedFormat} isZh={isZh} />
+              <Suspense
+                fallback={
+                  <div className="flex items-center gap-2 bg-slate-50/70 px-3.5 py-4 text-xs text-slate-400">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>{isZh ? '正在加载接口文档…' : 'Loading API spec…'}</span>
+                  </div>
+                }
+              >
+                <LazyStructuredDataPreview content={seg.body} format={guessedFormat} isZh={isZh} />
+              </Suspense>
             </div>
           );
         }
@@ -832,7 +873,7 @@ export function MarkdownView({
           return (
             <InlineDocumentPreviewCard
               key={`auto-doc-${ref.kind}-${resolvedPath}`}
-              src={buildRawMediaUrl(resolvedPath, resolvedTaskId)}
+              src={buildRawMediaUrl(resolvedPath, resolvedTaskId, mediaCacheVersion)}
               kind={ref.kind}
               rawPath={resolvedPath}
               onOpenFile={onOpenFile}

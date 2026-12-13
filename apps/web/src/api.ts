@@ -228,16 +228,24 @@ export function getApiBase(): string {
   return getControlApiBase();
 }
 
-export function buildRawMediaUrl(filePath: string, taskId?: string | null): string {
+export function buildRawMediaUrl(
+  filePath: string,
+  taskId?: string | null,
+  cacheVersion?: string | number | null
+): string {
   const trimmed = filePath.trim();
   if (!trimmed) return '';
   if (/^(https?:\/\/|data:image\/|data:video\/|data:audio\/|blob:)/i.test(trimmed)) {
     return trimmed;
   }
   const base = getApiBase().replace(/\/+$/, '');
+  const verSuffix =
+    cacheVersion !== undefined && cacheVersion !== null && String(cacheVersion).trim() !== ''
+      ? `&v=${encodeURIComponent(String(cacheVersion))}`
+      : '';
   const endpoint = taskId
-    ? `${base}/api/tasks/${encodeURIComponent(taskId)}/raw-file?path=${encodeURIComponent(trimmed)}`
-    : `${base}/api/media/file?path=${encodeURIComponent(trimmed)}`;
+    ? `${base}/api/tasks/${encodeURIComponent(taskId)}/raw-file?path=${encodeURIComponent(trimmed)}${verSuffix}`
+    : `${base}/api/media/file?path=${encodeURIComponent(trimmed)}${verSuffix}`;
   return appendQueryToken(endpoint, getStoredAccessToken());
 }
 

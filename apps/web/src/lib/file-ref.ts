@@ -119,10 +119,10 @@ export function parseFileReference(
 }
 
 const SOURCE_FILE_EXT_RE =
-  /\.(ts|tsx|js|jsx|mjs|cjs|py|java|kt|go|rs|swift|cpp|cc|c|h|hpp|cs|rb|php|vue|svelte|css|scss|less|html|htm|json|jsonc|yaml|yml|toml|md|mdx|sql|sh|ps1|bat|gradle|xml|xlsx|xls|csv|tsv|docx|pdf|db|sqlite|sqlite3|duckdb|glb|gltf|stl|obj|ttf|otf|woff|woff2|zip|tar|tgz|gz|png|jpg|jpeg|webp|gif|svg|mp4|webm|mov|mp3|wav|ogg)$/i;
+  /\.(ts|tsx|js|jsx|mjs|cjs|py|java|kt|go|rs|swift|cpp|cc|c|h|hpp|cs|rb|php|vue|svelte|css|scss|less|html|htm|json|jsonc|yaml|yml|toml|md|mdx|sql|sh|ps1|bat|gradle|xml|xlsx|xls|csv|tsv|docx|pptx|pdf|db|sqlite|sqlite3|duckdb|glb|gltf|stl|obj|ttf|otf|woff|woff2|zip|tar|tgz|gz|png|jpg|jpeg|webp|gif|svg|mp4|webm|mov|mp3|wav|ogg)$/i;
 
 const BARE_PREVIEWABLE_FILE_EXT_RE =
-  /\.(xlsx|xls|csv|tsv|docx|pdf|db|sqlite|sqlite3|duckdb|glb|gltf|stl|obj)$/i;
+  /\.(xlsx|xls|csv|tsv|docx|pptx|pdf|db|sqlite|sqlite3|duckdb|glb|gltf|stl|obj)$/i;
 
 /**
  * Returns true if an inline code span looks like a clickable workspace file reference

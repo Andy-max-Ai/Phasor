@@ -805,6 +805,17 @@ export class PhasorStore {
     return run;
   }
 
+  deleteRunsByIds(taskId: string, runIds: Set<string>): void {
+    if (runIds.size === 0) return;
+    const before = this.state.runs.length;
+    this.state.runs = this.state.runs.filter(
+      (r) => !(r.taskId === taskId && runIds.has(r.id))
+    );
+    if (this.state.runs.length !== before) {
+      this.save();
+    }
+  }
+
   listArtifacts(taskId?: string): Artifact[] {
     const items = taskId
       ? this.state.artifacts.filter((a) => a.taskId === taskId)

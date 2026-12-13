@@ -56,6 +56,15 @@ export class EventTreeStore {
     return nodes.length > 0 ? nodes[nodes.length - 1] : null;
   }
 
+  replace(taskId: string, nodes: EventNode[]): void {
+    const file = this.getFilePath(taskId);
+    const tmp = `${file}.tmp`;
+    const content = nodes.map((n) => JSON.stringify(n)).join('\n') + (nodes.length > 0 ? '\n' : '');
+    fs.writeFileSync(tmp, content, 'utf8');
+    fs.renameSync(tmp, file);
+    this.latestNodeCache.set(taskId, nodes.length > 0 ? nodes[nodes.length - 1] : null);
+  }
+
   remove(taskId: string): void {
     this.latestNodeCache.delete(taskId);
     const file = this.getFilePath(taskId);

@@ -236,6 +236,7 @@ export const MESSAGES = {
       treeLink: '过程树',
       traceLink: '溯源',
       copyTip: '复制内容',
+      undoToHere: '撤回至此并继续编辑',
       errorRecovery: {
         authExpiredTitle: '登录失效或凭据缺失',
         authExpiredHint: '当前账号会话可能已过期或未配置密钥，请重新登录或切换可用账号后重试。',
@@ -1585,6 +1586,7 @@ export const MESSAGES = {
       treeLink: 'Tree',
       traceLink: 'Trace',
       copyTip: 'Copy content',
+      undoToHere: 'Undo to this point',
       errorRecovery: {
         authExpiredTitle: 'Authentication Required',
         authExpiredHint: 'Account credentials may have expired or are missing. Re-authenticate or switch accounts and retry.',

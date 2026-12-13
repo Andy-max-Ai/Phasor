@@ -163,6 +163,48 @@ export function AttachmentStrip({
 
 const ATTACH_LINE_RE = /^\[Attached (Image|File): ([^\]]+)\]\s+(.+)$/;
 
+export function parsePromptWithAttachments(content: string): {
+  text: string;
+  attachments: UploadedAttachment[];
+} {
+  const lines = content.split(/\r?\n/);
+  const attachments: UploadedAttachment[] = [];
+  const textLines: string[] = [];
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const m = line.match(ATTACH_LINE_RE);
+    if (m) {
+      const kind = m[1];
+      const name = m[2].trim();
+      const filePath = m[3].trim();
+      const baseName = filePath.split(/[\\/]/).pop() || '';
+      const isImage = kind === 'Image';
+      attachments.push({
+        id: `restored-${i}-${baseName || name}`,
+        name,
+        mimeType: isImage ? 'image/*' : 'application/octet-stream',
+        filePath,
+        sizeBytes: 0,
+        isImage,
+        previewUrl:
+          isImage && baseName
+            ? typeof window !== 'undefined'
+              ? getAttachmentUrl(baseName)
+              : `/api/attachments/${encodeURIComponent(baseName)}`
+            : undefined
+      });
+    } else {
+      textLines.push(line);
+    }
+  }
+
+  return {
+    text: textLines.join('\n').trim(),
+    attachments
+  };
+}
+
 export function UserMessageWithAttachments({ content }: { content: string }) {
   const [preview, setPreview] = useState<{ src: string; alt: string } | null>(null);
 

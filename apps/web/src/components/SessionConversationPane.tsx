@@ -32,6 +32,7 @@ import {
   Sparkles,
   StickyNote,
   Terminal,
+  Undo2,
   User,
   X
 } from 'lucide-react';
@@ -48,7 +49,11 @@ import { parseFileReference, splitDirAndLeaf } from '../lib/file-ref';
 import { type OpenFileOptions, usePhasorStore } from '../store';
 import { AgentBrandIcon } from './AgentBrandIcon';
 import { AskUserQuestionCard } from './AskUserQuestionCard';
-import { UserMessageWithAttachments } from './AttachmentStrip';
+import {
+  parsePromptWithAttachments,
+  type UploadedAttachment,
+  UserMessageWithAttachments
+} from './AttachmentStrip';
 import { ChatTurnNavigator, type ChatTurnNavItem } from './ChatTurnNavigator';
 import { ComposerBox } from './ComposerBox';
 import { ContextMenu, type ContextMenuEntry, type ContextMenuState } from './ContextMenu';
@@ -1768,12 +1773,14 @@ function EventCard({
   isStreaming,
   turnIndex,
   onTrace,
+  onUndo,
   onOpenFile
 }: {
   node: EventNode;
   isStreaming: boolean;
   turnIndex?: number;
   onTrace: (id: string) => void;
+  onUndo?: (nodeId: string, rawContent: string) => void;
   onOpenFile: (filePath: string, options?: OpenFileOptions) => void;
 }) {
   const { t, locale } = useI18n();
@@ -1890,11 +1897,19 @@ function EventCard({
               <UserMessageWithAttachments content={parsedPrompt.conciseNote} />
             </div>
           )}
-          {timeLabel && (
-            <span className="pr-1 font-mono text-[10px] text-slate-400 opacity-0 transition group-hover:opacity-100">
-              {timeLabel}
-            </span>
-          )}
+          <div className="flex items-center gap-1 pr-1 text-[10px] text-slate-400 opacity-0 transition group-hover:opacity-100">
+            {timeLabel && <span className="font-mono">{timeLabel}</span>}
+            {onUndo && (
+              <button
+                type="button"
+                onClick={() => onUndo(node.id, parsedPrompt.conciseNote || node.content)}
+                title={t.chat.undoToHere}
+                className="rounded p-0.5 text-slate-400 hover:bg-amber-50 hover:text-amber-600"
+              >
+                <Undo2 className="h-3 w-3" />
+              </button>
+            )}
+          </div>
         </div>
       );
     }
@@ -1986,6 +2001,16 @@ function EventCard({
     const hoverActions = (
       <div className="flex items-center gap-1 text-[10px] text-slate-400 opacity-0 transition group-hover:opacity-100">
         {timeLabel && <span className="font-mono">{timeLabel}</span>}
+        {onUndo && (
+          <button
+            type="button"
+            onClick={() => onUndo(node.id, node.content)}
+            title={t.chat.undoToHere}
+            className="rounded p-0.5 text-slate-400 hover:bg-amber-50 hover:text-amber-600"
+          >
+            <Undo2 className="h-3 w-3" />
+          </button>
+        )}
         <button
           type="button"
           onClick={() => void handleCopy()}
@@ -2806,6 +2831,11 @@ export function SessionConversationPane({
   const [showScrollDown, setShowScrollDown] = useState(false);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const [activeTurnFocusKey, setActiveTurnFocusKey] = useState<string | null>(null);
+  const [restoredDraft, setRestoredDraft] = useState<{
+    text: string;
+    attachments: UploadedAttachment[];
+    nonce: number;
+  } | null>(null);
   const turnNavItemsRef = useRef<ChatTurnNavItem[]>([]);
   const chatTurnNavStyle = usePhasorStore(
     (s) => s.settings.general.chatTurnNavStyle ?? 'tick-minimap'
@@ -2953,6 +2983,28 @@ export function SessionConversationPane({
       setActiveTurnFocusKey((prev) => (prev === closestKey ? prev : closestKey));
     }
   };
+
+  const handleUndoToNode = useCallback(
+    async (nodeId: string, displayContent: string) => {
+      try {
+        const res = await api.undoTaskToNode(task.id, nodeId);
+        usePhasorStore.setState((state) => ({
+          tasks: state.tasks.map((tk) => (tk.id === task.id ? res.task : tk)),
+          nodesByTask: { ...state.nodesByTask, [task.id]: res.nodes },
+          runsByTask: { ...state.runsByTask, [task.id]: res.runs }
+        }));
+        const parsed = parsePromptWithAttachments(displayContent || res.restoredContent);
+        setRestoredDraft({
+          text: parsed.text,
+          attachments: parsed.attachments,
+          nonce: Date.now()
+        });
+      } catch {
+        // Ignore if node already removed or daemon busy
+      }
+    },
+    [task.id]
+  );
 
   const jumpToTurn = useCallback((focusKey: string) => {
     const container = scrollRef.current;
@@ -3418,6 +3470,7 @@ export function SessionConversationPane({
                       isStreaming={Boolean(streamingNodeIds[item.node.id])}
                       turnIndex={turnIndexByNodeId.get(item.node.id)}
                       onTrace={handleTrace}
+                      onUndo={(nodeId, rawContent) => void handleUndoToNode(nodeId, rawContent)}
                       onOpenFile={(filePath, opts) => void openFileInInspector(task.id, filePath, opts)}
                     />
                   </div>
@@ -3589,7 +3642,12 @@ export function SessionConversationPane({
         </div>
       )}
 
-      <ComposerBox task={task} activeRun={activeRun} variant={variant} />
+      <ComposerBox
+        task={task}
+        activeRun={activeRun}
+        variant={variant}
+        restoredDraft={restoredDraft}
+      />
     </div>
 
     {!isCanvas && selectedDelegationItem && (

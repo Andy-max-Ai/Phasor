@@ -493,6 +493,20 @@ export function registerTaskRoutes(
     }
   });
 
+  app.post('/api/tasks/:id/undo', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { nodeId?: unknown };
+    const nodeId = typeof body.nodeId === 'string' ? body.nodeId.trim() : '';
+    if (!nodeId) {
+      return c.json({ error: 'nodeId is required' }, 400);
+    }
+    try {
+      const result = runtime.undoToPromptNode(c.req.param('id'), nodeId);
+      return c.json(result);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 404);
+    }
+  });
+
   app.get('/api/approvals', (c) => {
     const taskId = c.req.query('taskId');
     return c.json(runtime.listApprovals(taskId));

@@ -483,6 +483,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(input)
     }),
+  undoTaskToNode: (taskId: string, nodeId: string) =>
+    request<{ task: Task; nodes: EventNode[]; runs: Run[]; restoredContent: string }>(
+      `/api/tasks/${taskId}/undo`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ nodeId })
+      }
+    ),
   listApprovals: (taskId?: string) =>
     request<ApprovalRequest[]>(taskId ? `/api/approvals?taskId=${encodeURIComponent(taskId)}` : '/api/approvals'),
   resolveApproval: (id: string, input: ResolveApprovalInput) =>

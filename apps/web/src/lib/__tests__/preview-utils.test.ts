@@ -3,7 +3,9 @@ import {
   buildSandboxedWidgetSrcDoc,
   classifyMediaUrlKind,
   classifyPreviewFileKind,
+  extractInlineDocumentRefs,
   isBinaryPreviewKind,
+  isInlineDocumentKind,
   isOpenApiDocument,
   parseCsvTable,
   parseTarBuffer,
@@ -168,5 +170,30 @@ describe('previewUtils', () => {
     const fullscreenHtml = buildSandboxedWidgetSrcDoc(fullDoc, 'w-full', { mode: 'fullscreen' });
     expect(fullscreenHtml).not.toContain('data-phasor-inline-reset');
     expect(fullscreenHtml).not.toContain('phasor-widget-height');
+  });
+
+  it('classifies inline document URLs and extracts non-embedded local document refs from markdown', () => {
+    expect(classifyMediaUrlKind('employees_mock.xlsx')).toBe('excel');
+    expect(classifyMediaUrlKind('reports/q1.xls')).toBe('excel');
+    expect(classifyMediaUrlKind('docs/spec.docx')).toBe('word');
+    expect(classifyMediaUrlKind('whitepaper.pdf')).toBe('pdf');
+    expect(classifyMediaUrlKind('exports/metrics.csv')).toBe('csv');
+    expect(classifyMediaUrlKind('exports/data.tsv')).toBe('csv');
+    expect(isInlineDocumentKind('excel')).toBe(true);
+    expect(isInlineDocumentKind('image')).toBe(false);
+
+    const md = [
+      '已生成 `employees_mock.xlsx` 和 [季度报告](docs/q1.pdf)。',
+      '![已内嵌](already.xlsx)',
+      '```bash',
+      'python make.py ignored_in_code.xlsx',
+      '```',
+      '外链不自动内嵌：[云端表格](https://example.com/remote.xlsx)，以及重复的 `employees_mock.xlsx`。'
+    ].join('\n');
+
+    expect(extractInlineDocumentRefs(md)).toEqual([
+      { rawPath: 'employees_mock.xlsx', kind: 'excel' },
+      { rawPath: 'docs/q1.pdf', kind: 'pdf' }
+    ]);
   });
 });

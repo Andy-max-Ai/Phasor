@@ -119,11 +119,15 @@ export function parseFileReference(
 }
 
 const SOURCE_FILE_EXT_RE =
-  /\.(ts|tsx|js|jsx|mjs|cjs|py|java|kt|go|rs|swift|cpp|cc|c|h|hpp|cs|rb|php|vue|svelte|css|scss|less|html|json|yaml|yml|toml|md|mdx|sql|sh|ps1|bat|gradle|xml)$/i;
+  /\.(ts|tsx|js|jsx|mjs|cjs|py|java|kt|go|rs|swift|cpp|cc|c|h|hpp|cs|rb|php|vue|svelte|css|scss|less|html|htm|json|jsonc|yaml|yml|toml|md|mdx|sql|sh|ps1|bat|gradle|xml|xlsx|xls|csv|tsv|docx|pdf|db|sqlite|sqlite3|duckdb|glb|gltf|stl|obj|ttf|otf|woff|woff2|zip|tar|tgz|gz|png|jpg|jpeg|webp|gif|svg|mp4|webm|mov|mp3|wav|ogg)$/i;
+
+const BARE_PREVIEWABLE_FILE_EXT_RE =
+  /\.(xlsx|xls|csv|tsv|docx|pdf|db|sqlite|sqlite3|duckdb|glb|gltf|stl|obj)$/i;
 
 /**
  * Returns true if an inline code span looks like a clickable workspace file reference
- * (e.g. `apps/web/src/App.tsx`, `apps/web/src/App.tsx:42-50`, `ComposerBox.tsx#L120`).
+ * (e.g. `apps/web/src/App.tsx`, `apps/web/src/App.tsx:42-50`, `ComposerBox.tsx#L120`,
+ * or previewable document artifacts such as `employees_mock.xlsx` / `report.pdf`).
  */
 export function isLikelyCodeFileRef(token: string): boolean {
   const trimmed = token.trim();
@@ -132,7 +136,11 @@ export function isLikelyCodeFileRef(token: string): boolean {
   const parsed = parseFileReference(trimmed);
   if (!parsed.path) return false;
   if (!SOURCE_FILE_EXT_RE.test(parsed.path)) return false;
-  return parsed.path.includes('/') || parsed.lineStart !== null;
+  return (
+    parsed.path.includes('/') ||
+    parsed.lineStart !== null ||
+    BARE_PREVIEWABLE_FILE_EXT_RE.test(parsed.path)
+  );
 }
 
 /**

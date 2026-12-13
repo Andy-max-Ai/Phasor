@@ -44,6 +44,10 @@ describe('file reference parsing & workspace normalization', () => {
 
     expect(isLikelyCodeFileRef('apps/web/src/App.tsx:42')).toBe(true);
     expect(isLikelyCodeFileRef('MentionPopover.tsx#L218')).toBe(true);
+    expect(isLikelyCodeFileRef('employees_mock.xlsx')).toBe(true);
+    expect(isLikelyCodeFileRef('reports/q1.pdf')).toBe(true);
+    expect(isLikelyCodeFileRef('spec.docx')).toBe(true);
+    expect(isLikelyCodeFileRef('data.csv')).toBe(true);
     expect(isLikelyCodeFileRef('npm run build')).toBe(false);
     expect(splitDirAndLeaf('apps/web/src/App.tsx')).toEqual({
       dirPrefix: 'apps/web/src/',

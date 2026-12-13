@@ -3,16 +3,21 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { buildRawMediaUrl } from '../api';
 import { useI18n } from '../i18n';
 import { isLikelyCodeFileRef, parseFileReference } from '../lib/file-ref';
-import { classifyMediaUrlKind } from '../lib/previewUtils';
+import {
+  classifyMediaUrlKind,
+  extractInlineDocumentRefs,
+  isInlineDocumentKind,
+  shouldAutoPreviewHtmlBlock
+} from '../lib/previewUtils';
 import { isGfmHtmlBlockStart, sanitizeGfmHtmlSnippet } from '../lib/markdown-html';
 import { useHighlightedCode } from '../lib/syntaxHighlight';
-import { shouldAutoPreviewHtmlBlock } from '../lib/previewUtils';
 import { usePhasorStore } from '../store';
 import { JsxWidgetPreview } from './previews/JsxWidgetPreview';
 import { StructuredDataPreview } from './previews/StructuredDataPreview';
 import {
   HtmlWidgetPreviewBlock,
   InlineAudioCard,
+  InlineDocumentPreviewCard,
   InlineImageCard,
   InlineVideoCard,
   MathFormula,
@@ -91,6 +96,7 @@ function cleanFileTooltip(href: string): string {
 interface InlineRenderCtx {
   onOpenFile?: (filePath: string) => void;
   taskId?: string | null;
+  workspaceFiles?: string[];
   isZh?: boolean;
 }
 
@@ -200,14 +206,18 @@ function renderInlineSegment(
     } else if (token.startsWith('![') && match[2] !== undefined && match[3] !== undefined) {
       const alt = match[2];
       const rawHref = match[3];
-      const mediaSrc = buildRawMediaUrl(rawHref, taskId);
-      const mediaKind = classifyMediaUrlKind(rawHref);
+      const isRemoteOrData = /^(https?:\/\/|data:|blob:)/i.test(rawHref.trim());
+      const resolvedHref = isRemoteOrData
+        ? rawHref
+        : parseFileReference(rawHref, { workspaceFiles: ctx.workspaceFiles }).path || rawHref;
+      const mediaSrc = buildRawMediaUrl(resolvedHref, taskId);
+      const mediaKind = classifyMediaUrlKind(resolvedHref);
       if (mediaKind === 'video') {
         tokens.push(
           <InlineVideoCard
             key={`${keyPrefix}-vid-${key++}`}
             src={mediaSrc}
-            label={alt || rawHref.split(/[/\\]/).pop()}
+            label={alt || resolvedHref.split(/[/\\]/).pop()}
             isZh={isZh}
           />
         );
@@ -216,7 +226,19 @@ function renderInlineSegment(
           <InlineAudioCard
             key={`${keyPrefix}-aud-${key++}`}
             src={mediaSrc}
-            label={alt || rawHref.split(/[/\\]/).pop()}
+            label={alt || resolvedHref.split(/[/\\]/).pop()}
+            isZh={isZh}
+          />
+        );
+      } else if (isInlineDocumentKind(mediaKind)) {
+        tokens.push(
+          <InlineDocumentPreviewCard
+            key={`${keyPrefix}-doc-${key++}`}
+            src={mediaSrc}
+            kind={mediaKind}
+            label={alt}
+            rawPath={resolvedHref}
+            onOpenFile={onOpenFile}
             isZh={isZh}
           />
         );
@@ -226,7 +248,7 @@ function renderInlineSegment(
             key={`${keyPrefix}-img-${key++}`}
             src={mediaSrc}
             alt={alt}
-            rawPath={rawHref}
+            rawPath={resolvedHref}
             onOpenFile={onOpenFile}
             isZh={isZh}
           />
@@ -632,9 +654,12 @@ export function MarkdownView({
   const isZh = locale === 'zh';
   const selectedTaskId = usePhasorStore((s) => s.selectedTaskId);
   const resolvedTaskId = taskId !== undefined ? taskId : selectedTaskId;
+  const workspaceFiles = usePhasorStore((s) =>
+    resolvedTaskId ? s.filesByTask[resolvedTaskId] : undefined
+  );
   const inlineCtx = useMemo<InlineRenderCtx>(
-    () => ({ onOpenFile, taskId: resolvedTaskId, isZh }),
-    [onOpenFile, resolvedTaskId, isZh]
+    () => ({ onOpenFile, taskId: resolvedTaskId, workspaceFiles, isZh }),
+    [onOpenFile, resolvedTaskId, workspaceFiles, isZh]
   );
 
   const sanitizedContent = useMemo(
@@ -682,6 +707,12 @@ export function MarkdownView({
   }, [sanitizedContent.length, isStreaming, visibleLen]);
 
   const renderedContent = isStreaming ? sanitizedContent.slice(0, visibleLen) : sanitizedContent;
+
+  const autoDocRefs = useMemo(
+    () =>
+      !isStreaming && resolvedTaskId ? extractInlineDocumentRefs(sanitizedContent) : [],
+    [isStreaming, resolvedTaskId, sanitizedContent]
+  );
 
   const segments = useMemo(() => {
     const out: Array<{ kind: 'prose' | 'code'; lang?: string; body: string; unclosed?: boolean }> = [];
@@ -793,6 +824,23 @@ export function MarkdownView({
         }
         return <CodeBlock key={idx} lang={rawLang} code={seg.body} />;
       })}
+      {autoDocRefs.length > 0 &&
+        resolvedTaskId &&
+        autoDocRefs.map((ref) => {
+          const resolvedPath =
+            parseFileReference(ref.rawPath, { workspaceFiles }).path || ref.rawPath;
+          return (
+            <InlineDocumentPreviewCard
+              key={`auto-doc-${ref.kind}-${resolvedPath}`}
+              src={buildRawMediaUrl(resolvedPath, resolvedTaskId)}
+              kind={ref.kind}
+              rawPath={resolvedPath}
+              onOpenFile={onOpenFile}
+              silentOnNotFound
+              isZh={isZh}
+            />
+          );
+        })}
       {isStreaming && (
         <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse rounded-xs bg-sky-500 align-middle" />
       )}

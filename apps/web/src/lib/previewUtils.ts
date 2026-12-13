@@ -7,15 +7,33 @@ export type PreviewFileKind =
   | 'markdown'
   | 'csv'
   | 'html'
+  | 'structured'
+  | 'jsx'
+  | 'excel'
+  | 'word'
+  | 'database'
+  | 'model3d'
+  | 'font'
+  | 'archive'
   | 'code';
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.bmp', '.avif']);
 const VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v']);
 const AUDIO_EXTS = new Set(['.mp3', '.wav', '.ogg', '.m4a', '.flac', '.aac']);
+const STRUCTURED_EXTS = new Set(['.json', '.jsonc', '.yaml', '.yml', '.toml']);
+const JSX_EXTS = new Set(['.jsx', '.tsx']);
+const EXCEL_EXTS = new Set(['.xlsx', '.xls']);
+const WORD_EXTS = new Set(['.docx']);
+const DATABASE_EXTS = new Set(['.db', '.sqlite', '.sqlite3', '.duckdb']);
+const MODEL3D_EXTS = new Set(['.glb', '.gltf', '.stl', '.obj']);
+const FONT_EXTS = new Set(['.ttf', '.otf', '.woff', '.woff2']);
+const ARCHIVE_EXTS = new Set(['.zip', '.tar', '.tgz', '.gz']);
 
 export function getFileExtension(filePath: string | null | undefined): string {
   if (!filePath) return '';
   const clean = filePath.trim().replace(/[#?].*$/, '');
+  const lower = clean.toLowerCase();
+  if (lower.endsWith('.tar.gz')) return '.tar.gz';
   const dot = clean.lastIndexOf('.');
   const slash = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
   if (dot <= slash || dot === -1) return '';
@@ -32,15 +50,103 @@ export function classifyPreviewFileKind(filePath: string | null | undefined): Pr
   if (ext === '.md' || ext === '.mdx') return 'markdown';
   if (ext === '.csv' || ext === '.tsv') return 'csv';
   if (ext === '.html' || ext === '.htm') return 'html';
+  if (STRUCTURED_EXTS.has(ext)) return 'structured';
+  if (JSX_EXTS.has(ext)) return 'jsx';
+  if (EXCEL_EXTS.has(ext)) return 'excel';
+  if (WORD_EXTS.has(ext)) return 'word';
+  if (DATABASE_EXTS.has(ext)) return 'database';
+  if (MODEL3D_EXTS.has(ext)) return 'model3d';
+  if (FONT_EXTS.has(ext)) return 'font';
+  if (ext === '.tar.gz' || ARCHIVE_EXTS.has(ext)) return 'archive';
   return 'code';
 }
 
 export function isBinaryPreviewKind(kind: PreviewFileKind): boolean {
-  return kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'pdf';
+  return (
+    kind === 'image' ||
+    kind === 'video' ||
+    kind === 'audio' ||
+    kind === 'pdf' ||
+    kind === 'excel' ||
+    kind === 'word' ||
+    kind === 'database' ||
+    kind === 'model3d' ||
+    kind === 'font' ||
+    kind === 'archive'
+  );
 }
 
 export function supportsRichPreviewTab(kind: PreviewFileKind): boolean {
-  return kind === 'markdown' || kind === 'svg' || kind === 'csv' || kind === 'html';
+  return (
+    kind === 'markdown' ||
+    kind === 'svg' ||
+    kind === 'csv' ||
+    kind === 'html' ||
+    kind === 'structured' ||
+    kind === 'jsx'
+  );
+}
+
+export function isOpenApiDocument(data: unknown): boolean {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+  const obj = data as Record<string, unknown>;
+  const hasSpecVersion =
+    (typeof obj.openapi === 'string' && /^3\./.test(obj.openapi.trim())) ||
+    (typeof obj.swagger === 'string' && /^2\./.test(obj.swagger.trim()));
+  const hasPaths = Boolean(obj.paths && typeof obj.paths === 'object' && !Array.isArray(obj.paths));
+  return hasSpecVersion && hasPaths;
+}
+
+export interface ArchiveEntryItem {
+  path: string;
+  size: number;
+  compressedSize?: number;
+  isDir: boolean;
+  data?: Uint8Array;
+}
+
+/**
+ * Parses a POSIX ustar / GNU tar buffer into a list of archive entries.
+ */
+export function parseTarBuffer(bytes: Uint8Array): ArchiveEntryItem[] {
+  const entries: ArchiveEntryItem[] = [];
+  const decoder = new TextDecoder('utf-8', { fatal: false });
+  let offset = 0;
+
+  while (offset + 512 <= bytes.length) {
+    const header = bytes.subarray(offset, offset + 512);
+    let allZero = true;
+    for (let i = 0; i < 512; i += 1) {
+      if (header[i] !== 0) {
+        allZero = false;
+        break;
+      }
+    }
+    if (allZero) break;
+
+    const rawName = decoder.decode(header.subarray(0, 100)).replace(/\0.*$/, '').trim();
+    const rawPrefix = decoder.decode(header.subarray(345, 500)).replace(/\0.*$/, '').trim();
+    const fullName = rawPrefix ? `${rawPrefix}/${rawName}` : rawName;
+    const rawSize = decoder.decode(header.subarray(124, 136)).replace(/\0.*$/, '').trim();
+    const size = Number.parseInt(rawSize, 8) || 0;
+    const typeFlag = header[156];
+    const isDir = typeFlag === 53 || fullName.endsWith('/'); // '5' === directory
+
+    offset += 512;
+    const dataEnd = Math.min(bytes.length, offset + size);
+    const data = !isDir && size > 0 ? bytes.subarray(offset, dataEnd) : undefined;
+    if (fullName && typeFlag !== 76 && typeFlag !== 120 && typeFlag !== 103) {
+      entries.push({
+        path: fullName.replace(/^\.\//, ''),
+        size,
+        isDir,
+        data
+      });
+    }
+    offset += Math.ceil(size / 512) * 512;
+  }
+
+  return entries;
 }
 
 export function classifyMediaUrlKind(rawUrl: string): 'image' | 'video' | 'audio' {

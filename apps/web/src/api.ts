@@ -407,6 +407,26 @@ export const api = {
       body: JSON.stringify({ initialPath })
     }),
   listTasks: () => request<Task[]>('/api/tasks'),
+  inspectTaskDatabase: (taskId: string, filePath: string, table?: string, limit = 100) => {
+    const qs = new URLSearchParams({ path: filePath, limit: String(limit) });
+    if (table) qs.set('table', table);
+    return request<{
+      engine: 'sqlite' | 'duckdb';
+      fileName: string;
+      sizeBytes: number;
+      tables: Array<{
+        name: string;
+        type: 'table' | 'view';
+        rowCount: number | null;
+        columns: Array<{ name: string; type: string; notNull?: boolean; primaryKey?: boolean }>;
+      }>;
+      activeTable: string | null;
+      columns: string[];
+      rows: Array<Record<string, unknown>>;
+      truncated: boolean;
+      error?: string;
+    }>(`/api/tasks/${encodeURIComponent(taskId)}/db-inspect?${qs.toString()}`);
+  },
   createTask: (input: CreateTaskInput) =>
     request<Task>('/api/tasks', { method: 'POST', body: JSON.stringify(input) }),
   updateTask: (id: string, patch: UpdateTaskInput) =>

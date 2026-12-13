@@ -161,6 +161,7 @@ import { resolveProviderEndpointForAgent } from '@phasor/protocol';
 import { PhasorBotController } from './bot.js';
 import { DaemonLogger } from './logger.js';
 import { computeUsageAnalytics } from './services/analytics.js';
+import { inspectDatabaseFile, type DatabaseInspectResult } from './services/db-inspector.js';
 import {
   clampLoopMaxRounds,
   type DelegationMode,
@@ -4194,7 +4195,22 @@ rl.on('line', async (line) => {
       '.m4a': 'audio/mp4',
       '.flac': 'audio/flac',
       '.aac': 'audio/aac',
-      '.pdf': 'application/pdf'
+      '.pdf': 'application/pdf',
+      '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      '.xls': 'application/vnd.ms-excel',
+      '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      '.glb': 'model/gltf-binary',
+      '.gltf': 'model/gltf+json',
+      '.stl': 'model/stl',
+      '.obj': 'text/plain; charset=utf-8',
+      '.ttf': 'font/ttf',
+      '.otf': 'font/otf',
+      '.woff': 'font/woff',
+      '.woff2': 'font/woff2',
+      '.zip': 'application/zip',
+      '.tar': 'application/x-tar',
+      '.gz': 'application/gzip',
+      '.tgz': 'application/gzip'
     };
 
     const isInside = (candidate: string, root: string): boolean => {
@@ -4263,6 +4279,23 @@ rl.on('line', async (line) => {
     }
 
     return null;
+  }
+
+  async inspectTaskDatabase(
+    taskId: string,
+    relFilePath: string,
+    table?: string | null,
+    limit = 100
+  ): Promise<DatabaseInspectResult | null> {
+    const target = this.resolveSafeWorktreeTarget(taskId, relFilePath);
+    if (!target || !fs.existsSync(target.resolved) || !fs.statSync(target.resolved).isFile()) {
+      return null;
+    }
+    return inspectDatabaseFile({
+      filePath: target.resolved,
+      table,
+      limit
+    });
   }
 
   writeWorkspaceFile(taskId: string, relFilePath: string, content: string): boolean {

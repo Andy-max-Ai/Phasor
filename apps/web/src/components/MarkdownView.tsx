@@ -8,6 +8,8 @@ import { isGfmHtmlBlockStart, sanitizeGfmHtmlSnippet } from '../lib/markdown-htm
 import { useHighlightedCode } from '../lib/syntaxHighlight';
 import { shouldAutoPreviewHtmlBlock } from '../lib/previewUtils';
 import { usePhasorStore } from '../store';
+import { JsxWidgetPreview } from './previews/JsxWidgetPreview';
+import { StructuredDataPreview } from './previews/StructuredDataPreview';
 import {
   HtmlWidgetPreviewBlock,
   InlineAudioCard,
@@ -752,6 +754,29 @@ export function MarkdownView({
               isStreaming={Boolean(seg.unclosed)}
               isZh={isZh}
             />
+          );
+        }
+        if (
+          lowerLang === 'jsx-preview' ||
+          lowerLang === 'tsx-preview' ||
+          lowerLang === 'react-preview'
+        ) {
+          return (
+            <JsxWidgetPreview
+              key={idx}
+              code={seg.body}
+              lang={lowerLang.startsWith('jsx') ? 'jsx' : 'tsx'}
+              isStreaming={Boolean(seg.unclosed)}
+              isZh={isZh}
+            />
+          );
+        }
+        if (lowerLang === 'openapi' || lowerLang === 'swagger') {
+          const guessedFormat = seg.body.trim().startsWith('{') ? 'json' : 'yaml';
+          return (
+            <div key={idx} className="my-2 max-h-[520px] overflow-hidden rounded-2xl border border-slate-200/90 shadow-2xs">
+              <StructuredDataPreview content={seg.body} format={guessedFormat} isZh={isZh} />
+            </div>
           );
         }
         if (lowerLang === 'html') {

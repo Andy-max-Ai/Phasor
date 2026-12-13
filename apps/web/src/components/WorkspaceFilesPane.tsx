@@ -67,6 +67,16 @@ import { ContextMenu, type ContextMenuEntry, type ContextMenuState } from './Con
 import { GitFileHistoryModal } from './GitFileHistoryModal';
 import { MarkdownView } from './MarkdownView';
 import {
+  ArchivePreview,
+  DatabasePreview,
+  ExcelPreview,
+  FontPreview,
+  Model3DPreview,
+  WordDocxPreview
+} from './previews/BinaryFilePreviews';
+import { JsxWidgetPreview } from './previews/JsxWidgetPreview';
+import { StructuredDataPreview } from './previews/StructuredDataPreview';
+import {
   CsvTablePreview,
   HtmlWidgetPreviewBlock,
   InlineAudioCard,
@@ -790,7 +800,7 @@ export function WorkspaceFilesPane({
       setFileViewMode('diff');
     } else if (previewFile.highlightRange) {
       setFileViewMode('code');
-    } else if (kind === 'markdown' || kind === 'svg' || kind === 'csv') {
+    } else if (kind === 'markdown' || kind === 'svg' || kind === 'csv' || kind === 'structured') {
       setFileViewMode('preview');
     } else if (previewFile.preferDiff !== undefined) {
       setFileViewMode('code');
@@ -2408,6 +2418,38 @@ export function WorkspaceFilesPane({
                     onOpenExternal={() => void handleOpenExternalTarget(activeAbsolutePath, 'default')}
                     isZh={isZh}
                   />
+                ) : activeFileKind === 'excel' ? (
+                  <ExcelPreview
+                    src={activeMediaUrl}
+                    fileName={activePath.split('/').pop() ?? activePath}
+                    isZh={isZh}
+                  />
+                ) : activeFileKind === 'word' ? (
+                  <WordDocxPreview
+                    src={activeMediaUrl}
+                    fileName={activePath.split('/').pop() ?? activePath}
+                    isZh={isZh}
+                  />
+                ) : activeFileKind === 'database' ? (
+                  <DatabasePreview taskId={task.id} filePath={activePath} isZh={isZh} />
+                ) : activeFileKind === 'model3d' ? (
+                  <Model3DPreview
+                    src={activeMediaUrl}
+                    fileName={activePath.split('/').pop() ?? activePath}
+                    isZh={isZh}
+                  />
+                ) : activeFileKind === 'font' ? (
+                  <FontPreview
+                    src={activeMediaUrl}
+                    fileName={activePath.split('/').pop() ?? activePath}
+                    isZh={isZh}
+                  />
+                ) : activeFileKind === 'archive' ? (
+                  <ArchivePreview
+                    src={activeMediaUrl}
+                    fileName={activePath.split('/').pop() ?? activePath}
+                    isZh={isZh}
+                  />
                 ) : loadingPath === activePath ? (
                   <div className="flex flex-1 items-center justify-center text-xs text-slate-400">
                     <Sparkles className="mr-1.5 h-3.5 w-3.5 animate-spin text-sky-500" />
@@ -2444,6 +2486,20 @@ export function WorkspaceFilesPane({
                 ) : fileViewMode === 'preview' && activeFileKind === 'html' ? (
                   <div className="flex-1 overflow-auto bg-white p-3">
                     <HtmlWidgetPreviewBlock code={activeContent} lang="html" defaultPreview isZh={isZh} />
+                  </div>
+                ) : fileViewMode === 'preview' && activeFileKind === 'structured' ? (
+                  <StructuredDataPreview
+                    content={activeContent}
+                    filePath={activePath}
+                    isZh={isZh}
+                  />
+                ) : fileViewMode === 'preview' && activeFileKind === 'jsx' ? (
+                  <div className="flex-1 overflow-auto bg-white p-3">
+                    <JsxWidgetPreview
+                      code={activeContent}
+                      lang={activePath.toLowerCase().endsWith('.jsx') ? 'jsx' : 'tsx'}
+                      isZh={isZh}
+                    />
                   </div>
                 ) : fileViewMode === 'diff' && mergedDiffRows ? (
                   <div className="flex-1 overflow-auto bg-white py-2 font-mono text-[12px] leading-[1.6]">

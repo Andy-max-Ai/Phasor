@@ -1,0 +1,1030 @@
+import {
+  Archive,
+  Box,
+  Database,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Folder,
+  Grid3X3,
+  Loader2,
+  RefreshCw,
+  Search,
+  Table2,
+  Type
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../../api';
+import { sanitizeGfmHtmlSnippet } from '../../lib/markdown-html';
+import {
+  type ArchiveEntryItem,
+  getFileExtension,
+  parseTarBuffer
+} from '../../lib/previewUtils';
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+/* ============================================================================
+ * 1. Excel (.xlsx / .xls) Multi-Sheet Preview
+ * ========================================================================== */
+export function ExcelPreview({
+  src,
+  fileName,
+  isZh = true
+}: {
+  src: string;
+  fileName: string;
+  isZh?: boolean;
+}) {
+  const [sheets, setSheets] = useState<Array<{ name: string; rows: string[][] }>>([]);
+  const [activeSheet, setActiveSheet] = useState(0);
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    const load = async () => {
+      try {
+        const res = await fetch(src);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = await res.arrayBuffer();
+        const XLSX = await import('xlsx');
+        const wb = XLSX.read(buf, { type: 'array' });
+        const parsed = wb.SheetNames.map((name) => {
+          const ws = wb.Sheets[name];
+          const rawRows = XLSX.utils.sheet_to_json<unknown[]>(ws, {
+            header: 1,
+            defval: '',
+            blankrows: false
+          });
+          const rows = rawRows.slice(0, 500).map((r) =>
+            Array.isArray(r) ? r.map((cell) => (cell === null || cell === undefined ? '' : String(cell))) : []
+          );
+          return { name, rows };
+        });
+        if (!cancelled) {
+          setSheets(parsed);
+          setActiveSheet(0);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
+
+  const current = sheets[activeSheet];
+  const headers = current?.rows[0] ?? [];
+  const dataRows = current?.rows.slice(1) ?? [];
+  const filteredRows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return dataRows;
+    return dataRows.filter((r) => r.some((cell) => cell.toLowerCase().includes(q)));
+  }, [dataRows, query]);
+
+  if (loading) {
+    return (
+      <div className="flex h-full items-center justify-center gap-2 text-xs text-slate-400">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        <span>{isZh ? '正在解析工作簿…' : 'Parsing workbook…'}</span>
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="m-4 rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs text-rose-700">
+        {isZh ? `Excel 预览失败：${error}` : `Excel preview failed: ${error}`}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-white">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 bg-slate-50/80 px-3 py-2">
+        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-700">
+          <FileSpreadsheet className="h-3 w-3" />
+          EXCEL
+        </span>
+        <div className="flex items-center gap-1 overflow-x-auto">
+          {sheets.map((s, idx) => (
+            <button
+              key={s.name}
+              type="button"
+              onClick={() => setActiveSheet(idx)}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                idx === activeSheet
+                  ? 'bg-emerald-600 text-white shadow-2xs'
+                  : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+        <div className="relative ml-auto flex min-w-[140px] max-w-xs flex-1 items-center">
+          <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={isZh ? '筛选单元格…' : 'Filter rows…'}
+            className="w-full rounded-lg border border-slate-200 bg-white py-1 pl-7 pr-2.5 text-[11px] outline-none focus:border-emerald-400"
+          />
+        </div>
+        <a
+          href={src}
+          download={fileName}
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:text-slate-900"
+        >
+          <Download className="h-3 w-3" />
+          <span>{isZh ? '下载' : 'Download'}</span>
+        </a>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-auto">
+        {headers.length === 0 ? (
+          <div className="p-6 text-center text-xs text-slate-400">
+            {isZh ? '当前工作表为空' : 'Current sheet is empty'}
+          </div>
+        ) : (
+          <table className="w-full border-collapse text-left text-[11.5px]">
+            <thead className="sticky top-0 z-10 bg-slate-100/95 text-slate-700 backdrop-blur-xs">
+              <tr>
+                <th className="w-10 border-b border-r border-slate-200 px-2 py-1.5 text-center font-mono text-[10px] text-slate-400">
+                  #
+                </th>
+                {headers.map((h, i) => (
+                  <th
+                    key={i}
+                    className="whitespace-nowrap border-b border-r border-slate-200 px-2.5 py-1.5 font-semibold"
+                  >
+                    {h || `Col ${i + 1}`}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredRows.map((row, rIdx) => (
+                <tr key={rIdx} className="hover:bg-emerald-50/30">
+                  <td className="border-r border-slate-100 bg-slate-50/60 px-2 py-1 text-center font-mono text-[10px] text-slate-400">
+                    {rIdx + 1}
+                  </td>
+                  {headers.map((_, cIdx) => (
+                    <td
+                      key={cIdx}
+                      className="max-w-[320px] truncate border-r border-slate-100 px-2.5 py-1 text-slate-700"
+                      title={row[cIdx] ?? ''}
+                    >
+                      {row[cIdx] ?? ''}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 2. Word (.docx) Offline Document Preview
+ * ========================================================================== */
+export function WordDocxPreview({
+  src,
+  fileName,
+  isZh = true
+}: {
+  src: string;
+  fileName: string;
+  isZh?: boolean;
+}) {
+  const [html, setHtml] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    const load = async () => {
+      try {
+        const res = await fetch(src);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const arrayBuffer = await res.arrayBuffer();
+        const mammoth = await import('mammoth');
+        const converted = await mammoth.convertToHtml({ arrayBuffer });
+        const safeHtml = sanitizeGfmHtmlSnippet(converted.value);
+        if (!cancelled) setHtml(safeHtml);
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
+
+  if (loading) {
+    return (
+      <div className="flex h-full items-center justify-center gap-2 text-xs text-slate-400">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        <span>{isZh ? '正在解析 Word 文档…' : 'Rendering Word document…'}</span>
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="m-4 rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs text-rose-700">
+        {isZh ? `DOCX 预览失败：${error}` : `DOCX preview failed: ${error}`}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-slate-50/60">
+      <div className="flex items-center justify-between border-b border-slate-200/80 bg-white px-3.5 py-2">
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-700">
+          <FileText className="h-3.5 w-3.5" />
+          <span>{fileName}</span>
+        </span>
+        <a
+          href={src}
+          download={fileName}
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:text-slate-900"
+        >
+          <Download className="h-3 w-3" />
+          <span>{isZh ? '下载' : 'Download'}</span>
+        </a>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto p-5">
+        <article
+          className="mx-auto max-w-3xl rounded-2xl border border-slate-200/90 bg-white p-7 text-sm leading-7 text-slate-800 shadow-xs [&_h1]:mb-3 [&_h1]:text-xl [&_h1]:font-bold [&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-4 [&_h3]:mb-1.5 [&_h3]:text-base [&_h3]:font-semibold [&_p]:mb-3 [&_table]:my-3 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-slate-200 [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:border-slate-200 [&_th]:bg-slate-50 [&_th]:px-2.5 [&_th]:py-1.5 [&_ul]:mb-3 [&_ul]:list-disc [&_ul]:pl-5"
+          // Sanitized via DOMParser allowlist in sanitizeGfmHtmlSnippet
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 3. SQLite / DuckDB Read-Only Database Table Browser
+ * ========================================================================== */
+export function DatabasePreview({
+  taskId,
+  filePath,
+  isZh = true
+}: {
+  taskId: string;
+  filePath: string;
+  isZh?: boolean;
+}) {
+  const [selectedTable, setSelectedTable] = useState<string | undefined>(undefined);
+  const [data, setData] = useState<Awaited<ReturnType<typeof api.inspectTaskDatabase>> | null>(null);
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedTable(undefined);
+  }, [filePath]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    void api
+      .inspectTaskDatabase(taskId, filePath, selectedTable, 100)
+      .then((res) => {
+        if (!cancelled) setData(res);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [taskId, filePath, selectedTable]);
+
+  const filteredRows = useMemo(() => {
+    const rows = data?.rows ?? [];
+    const q = query.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((row) =>
+      Object.values(row).some((v) => String(v ?? '').toLowerCase().includes(q))
+    );
+  }, [data?.rows, query]);
+
+  const activeTableMeta = data?.tables.find((t) => t.name === data.activeTable);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-white">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 bg-slate-50/80 px-3 py-2">
+        <span className="inline-flex items-center gap-1 rounded-md bg-violet-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-violet-700 uppercase">
+          <Database className="h-3 w-3" />
+          {data?.engine ?? 'SQL'}
+        </span>
+        {data && (
+          <span className="font-mono text-[11px] text-slate-500">
+            {formatBytes(data.sizeBytes)} · {data.tables.length} {isZh ? '张表' : 'tables'}
+          </span>
+        )}
+        <div className="relative ml-auto flex min-w-[140px] max-w-xs flex-1 items-center">
+          <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={isZh ? '筛选当前表前 100 行…' : 'Filter first 100 rows…'}
+            className="w-full rounded-lg border border-slate-200 bg-white py-1 pl-7 pr-2.5 text-[11px] outline-none focus:border-violet-400"
+          />
+        </div>
+      </div>
+
+      {loading && !data ? (
+        <div className="flex flex-1 items-center justify-center gap-2 text-xs text-slate-400">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          <span>{isZh ? '正在读取数据库结构…' : 'Inspecting database schema…'}</span>
+        </div>
+      ) : error || data?.error ? (
+        <div className="m-4 rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs text-rose-700">
+          {error || data?.error}
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          <aside className="w-48 shrink-0 overflow-y-auto border-r border-slate-200/80 bg-slate-50/50 p-2">
+            <div className="mb-1.5 px-1.5 text-[10px] font-semibold text-slate-400 uppercase">
+              {isZh ? '数据表与视图' : 'Tables & Views'}
+            </div>
+            <div className="space-y-0.5">
+              {(data?.tables ?? []).map((t) => {
+                const active = t.name === data?.activeTable;
+                return (
+                  <button
+                    key={t.name}
+                    type="button"
+                    onClick={() => setSelectedTable(t.name)}
+                    className={`flex w-full items-center justify-between gap-1.5 rounded-lg px-2 py-1.5 text-left text-[11.5px] transition ${
+                      active
+                        ? 'bg-violet-50 font-semibold text-violet-800 ring-1 ring-violet-200'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5 truncate">
+                      <Table2 className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                      <span className="truncate font-mono">{t.name}</span>
+                    </span>
+                    {t.rowCount !== null && (
+                      <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                        {t.rowCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </aside>
+
+          <div className="flex min-w-0 flex-1 flex-col">
+            {activeTableMeta && activeTableMeta.columns.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 bg-slate-50/40 px-3 py-1.5">
+                {activeTableMeta.columns.map((col) => (
+                  <span
+                    key={col.name}
+                    className="inline-flex items-center gap-1 rounded-md bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-600 ring-1 ring-slate-200/80"
+                  >
+                    <span className="font-semibold text-slate-800">{col.name}</span>
+                    <span className="text-slate-400">{col.type}</span>
+                    {col.primaryKey && <span className="text-amber-600">PK</span>}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="min-h-0 flex-1 overflow-auto">
+              {(data?.columns.length ?? 0) === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400">
+                  {isZh ? '该表暂无数据' : 'No rows in table'}
+                </div>
+              ) : (
+                <table className="w-full border-collapse text-left text-[11.5px]">
+                  <thead className="sticky top-0 bg-slate-100/95 text-slate-700">
+                    <tr>
+                      {data!.columns.map((col) => (
+                        <th
+                          key={col}
+                          className="whitespace-nowrap border-b border-r border-slate-200 px-2.5 py-1.5 font-mono font-semibold"
+                        >
+                          {col}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredRows.map((row, idx) => (
+                      <tr key={idx} className="hover:bg-violet-50/30">
+                        {data!.columns.map((col) => {
+                          const v = row[col];
+                          return (
+                            <td
+                              key={col}
+                              className="max-w-[280px] truncate border-r border-slate-100 px-2.5 py-1 font-mono text-slate-700"
+                              title={v === null ? 'NULL' : String(v)}
+                            >
+                              {v === null ? (
+                                <span className="text-slate-300">NULL</span>
+                              ) : (
+                                String(v)
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+            {data?.truncated && (
+              <div className="border-t border-slate-100 bg-slate-50 px-3 py-1 text-[10.5px] text-slate-500">
+                {isZh ? '为保障性能，仅展示前 100 行只读预览。' : 'Showing first 100 rows (read-only).'}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 4. 3D Model (.glb / .gltf / .stl / .obj) Interactive WebGL Preview
+ * ========================================================================== */
+export function Model3DPreview({
+  src,
+  fileName,
+  isZh = true
+}: {
+  src: string;
+  fileName: string;
+  isZh?: boolean;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [wireframe, setWireframe] = useState(false);
+  const [resetNonce, setResetNonce] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [stats, setStats] = useState<{ meshes: number; triangles: number } | null>(null);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    let cancelled = false;
+    let rafId = 0;
+    let cleanupFn: (() => void) | null = null;
+    setLoading(true);
+    setError(null);
+
+    const init = async () => {
+      try {
+        const THREE = await import('three');
+        const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js');
+        if (cancelled) return;
+
+        const width = container.clientWidth || 640;
+        const height = container.clientHeight || 420;
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xf8fafc);
+
+        const camera = new THREE.PerspectiveCamera(45, width / height, 0.01, 2000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(width, height);
+        container.innerHTML = '';
+        container.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.08;
+
+        const ambient = new THREE.AmbientLight(0xffffff, 0.9);
+        scene.add(ambient);
+        const dir1 = new THREE.DirectionalLight(0xffffff, 1.1);
+        dir1.position.set(5, 10, 7);
+        scene.add(dir1);
+        const dir2 = new THREE.DirectionalLight(0xe0f2fe, 0.5);
+        dir2.position.set(-6, -4, -5);
+        scene.add(dir2);
+
+        const grid = new THREE.GridHelper(10, 20, 0xcbd5e1, 0xe2e8f0);
+        scene.add(grid);
+
+        const ext = getFileExtension(fileName);
+        let rootObj: import('three').Object3D;
+
+        if (ext === '.glb' || ext === '.gltf') {
+          const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+          const loader = new GLTFLoader();
+          const gltf = await loader.loadAsync(src);
+          rootObj = gltf.scene;
+        } else if (ext === '.stl') {
+          const { STLLoader } = await import('three/examples/jsm/loaders/STLLoader.js');
+          const loader = new STLLoader();
+          const geometry = await loader.loadAsync(src);
+          geometry.computeVertexNormals();
+          const material = new THREE.MeshStandardMaterial({
+            color: 0x38bdf8,
+            roughness: 0.35,
+            metalness: 0.15
+          });
+          rootObj = new THREE.Mesh(geometry, material);
+        } else {
+          const { OBJLoader } = await import('three/examples/jsm/loaders/OBJLoader.js');
+          const loader = new OBJLoader();
+          rootObj = await loader.loadAsync(src);
+        }
+
+        if (cancelled) {
+          renderer.dispose();
+          return;
+        }
+
+        let meshes = 0;
+        let triangles = 0;
+        rootObj.traverse((child) => {
+          const mesh = child as import('three').Mesh;
+          if (mesh.isMesh) {
+            meshes += 1;
+            const geo = mesh.geometry;
+            if (geo?.index) triangles += Math.floor(geo.index.count / 3);
+            else if (geo?.attributes?.position) triangles += Math.floor(geo.attributes.position.count / 3);
+            if (Array.isArray(mesh.material)) {
+              for (const m of mesh.material) {
+                if ('wireframe' in m) (m as { wireframe: boolean }).wireframe = wireframe;
+              }
+            } else if (mesh.material && 'wireframe' in mesh.material) {
+              (mesh.material as { wireframe: boolean }).wireframe = wireframe;
+            }
+          }
+        });
+
+        // Auto-center and normalize model scale to fit viewport cleanly
+        const box = new THREE.Box3().setFromObject(rootObj);
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        const scale = 3.2 / maxDim;
+        rootObj.scale.setScalar(scale);
+        rootObj.position.sub(center.multiplyScalar(scale));
+        const scaledBox = new THREE.Box3().setFromObject(rootObj);
+        rootObj.position.y -= scaledBox.min.y;
+        scene.add(rootObj);
+
+        camera.position.set(4.2, 3.0, 4.2);
+        controls.target.set(0, (scaledBox.max.y - scaledBox.min.y) * 0.45, 0);
+        controls.update();
+
+        setStats({ meshes, triangles });
+        setLoading(false);
+
+        const resizeObserver = new ResizeObserver(() => {
+          const w = container.clientWidth || 640;
+          const h = container.clientHeight || 420;
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h);
+        });
+        resizeObserver.observe(container);
+
+        const animate = () => {
+          rafId = requestAnimationFrame(animate);
+          controls.update();
+          renderer.render(scene, camera);
+        };
+        animate();
+
+        cleanupFn = () => {
+          cancelAnimationFrame(rafId);
+          resizeObserver.disconnect();
+          controls.dispose();
+          scene.traverse((obj) => {
+            const m = obj as import('three').Mesh;
+            if (m.isMesh) {
+              m.geometry?.dispose();
+              if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
+              else m.material?.dispose();
+            }
+          });
+          renderer.dispose();
+          if (renderer.domElement.parentNode === container) {
+            container.removeChild(renderer.domElement);
+          }
+        };
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : String(err));
+          setLoading(false);
+        }
+      }
+    };
+
+    void init();
+    return () => {
+      cancelled = true;
+      cleanupFn?.();
+    };
+  }, [src, fileName, wireframe, resetNonce]);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-slate-50">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-3 py-2">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-700">
+            <Box className="h-3 w-3" />
+            3D VIEW
+          </span>
+          {stats && (
+            <span className="font-mono text-[11px] text-slate-500">
+              {stats.meshes} {isZh ? '网格' : 'meshes'} · {stats.triangles.toLocaleString()}{' '}
+              {isZh ? '三角面' : 'tris'}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setWireframe((w) => !w)}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] transition ${
+              wireframe
+                ? 'border-sky-300 bg-sky-50 text-sky-700'
+                : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Grid3X3 className="h-3 w-3" />
+            <span>{isZh ? '线框' : 'Wireframe'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setResetNonce((n) => n + 1)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:text-slate-900"
+          >
+            <RefreshCw className="h-3 w-3" />
+            <span>{isZh ? '重置视角' : 'Reset'}</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="relative min-h-0 flex-1">
+        <div ref={containerRef} className="h-full w-full" />
+        {loading && (
+          <div className="absolute inset-0 flex items-center justify-center gap-2 bg-slate-50/80 text-xs text-slate-500">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>{isZh ? '正在加载 3D 模型…' : 'Loading 3D model…'}</span>
+          </div>
+        )}
+        {error && (
+          <div className="absolute inset-4 rounded-xl border border-rose-200 bg-rose-50/95 p-3 text-xs text-rose-700">
+            {isZh ? `3D 模型加载失败：${error}` : `3D model failed to load: ${error}`}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 5. Font (.ttf / .otf / .woff / .woff2) Specimen Preview
+ * ========================================================================== */
+export function FontPreview({
+  src,
+  fileName,
+  isZh = true
+}: {
+  src: string;
+  fileName: string;
+  isZh?: boolean;
+}) {
+  const [family, setFamily] = useState<string>('');
+  const [sampleText, setSampleText] = useState(
+    'Phasor Workbench — The quick brown fox jumps over 0123456789 · 敏捷的棕色狐狸跃过懒狗'
+  );
+  const [fontSize, setFontSize] = useState(28);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let loadedFace: FontFace | null = null;
+    const faceName = `PhasorFontPreview_${Math.random().toString(36).slice(2, 9)}`;
+    setError(null);
+    const load = async () => {
+      try {
+        const res = await fetch(src);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = await res.arrayBuffer();
+        const face = new FontFace(faceName, buf);
+        loadedFace = await face.load();
+        if (cancelled) return;
+        document.fonts.add(loadedFace);
+        setFamily(faceName);
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+      if (loadedFace) {
+        document.fonts.delete(loadedFace);
+      }
+    };
+  }, [src]);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-white">
+      <div className="flex flex-wrap items-center gap-3 border-b border-slate-200/80 bg-slate-50/80 px-3.5 py-2">
+        <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-700">
+          <Type className="h-3 w-3" />
+          FONT
+        </span>
+        <span className="font-mono text-xs font-medium text-slate-700">{fileName}</span>
+        <label className="ml-auto flex items-center gap-2 text-[11px] text-slate-600">
+          <span>{fontSize}px</span>
+          <input
+            type="range"
+            min={12}
+            max={72}
+            value={fontSize}
+            onChange={(e) => setFontSize(Number(e.target.value))}
+            className="w-28 accent-sky-600"
+          />
+        </label>
+      </div>
+
+      {error ? (
+        <div className="m-4 rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs text-rose-700">
+          {isZh ? `字体加载失败：${error}` : `Font failed to load: ${error}`}
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 space-y-5 overflow-auto p-5">
+          <input
+            type="text"
+            value={sampleText}
+            onChange={(e) => setSampleText(e.target.value)}
+            placeholder={isZh ? '输入自定义测试文本…' : 'Type custom specimen text…'}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 outline-none focus:border-sky-400 focus:bg-white"
+          />
+
+          <div
+            className="rounded-2xl border border-slate-200/80 bg-slate-50/40 p-5 text-slate-900"
+            style={{ fontFamily: family ? `"${family}", sans-serif` : undefined, fontSize: `${fontSize}px`, lineHeight: 1.35 }}
+          >
+            {sampleText || 'Aa Bb Cc 0123456789'}
+          </div>
+
+          <div className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-white p-4">
+            <div className="text-[10.5px] font-semibold text-slate-400 uppercase">
+              {isZh ? '字号瀑布流' : 'Size Waterfall'}
+            </div>
+            {[14, 18, 24, 32, 44].map((sz) => (
+              <div key={sz} className="flex items-baseline gap-3 border-b border-slate-100 pb-2 last:border-0">
+                <span className="w-10 shrink-0 font-mono text-[10px] text-slate-400">{sz}px</span>
+                <div
+                  className="truncate text-slate-800"
+                  style={{ fontFamily: family ? `"${family}", sans-serif` : undefined, fontSize: `${sz}px` }}
+                >
+                  ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 你好世界
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 6. Archive (.zip / .tar / .tar.gz / .tgz) Directory & Inline File Preview
+ * ========================================================================== */
+export function ArchivePreview({
+  src,
+  fileName,
+  isZh = true
+}: {
+  src: string;
+  fileName: string;
+  isZh?: boolean;
+}) {
+  const [entries, setEntries] = useState<ArchiveEntryItem[]>([]);
+  const [selectedEntry, setSelectedEntry] = useState<ArchiveEntryItem | null>(null);
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setSelectedEntry(null);
+    const load = async () => {
+      try {
+        const res = await fetch(src);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = new Uint8Array(await res.arrayBuffer());
+        const ext = getFileExtension(fileName);
+        let parsed: ArchiveEntryItem[] = [];
+
+        if (ext === '.zip') {
+          const { unzipSync } = await import('fflate');
+          const files = unzipSync(buf);
+          parsed = Object.entries(files)
+            .map(([p, bytes]) => ({
+              path: p,
+              size: bytes.byteLength,
+              isDir: p.endsWith('/'),
+              data: p.endsWith('/') ? undefined : bytes
+            }))
+            .sort((a, b) => a.path.localeCompare(b.path));
+        } else if (ext === '.tar') {
+          parsed = parseTarBuffer(buf).sort((a, b) => a.path.localeCompare(b.path));
+        } else if (ext === '.tar.gz' || ext === '.tgz') {
+          const { gunzipSync } = await import('fflate');
+          const tarBytes = gunzipSync(buf);
+          parsed = parseTarBuffer(tarBytes).sort((a, b) => a.path.localeCompare(b.path));
+        } else if (ext === '.gz') {
+          const { gunzipSync } = await import('fflate');
+          const out = gunzipSync(buf);
+          parsed = [
+            {
+              path: fileName.replace(/\.gz$/i, '') || 'decompressed',
+              size: out.byteLength,
+              isDir: false,
+              data: out
+            }
+          ];
+        }
+
+        if (!cancelled) setEntries(parsed);
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [src, fileName]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return entries;
+    return entries.filter((e) => e.path.toLowerCase().includes(q));
+  }, [entries, query]);
+
+  const totalSize = useMemo(() => entries.reduce((acc, e) => acc + e.size, 0), [entries]);
+  const selectedText = useMemo(() => {
+    if (!selectedEntry?.data) return null;
+    if (selectedEntry.data.byteLength > 256 * 1024) {
+      return isZh ? '文件大于 256 KB，暂不内联预览文本。' : 'File exceeds 256 KB inline text preview limit.';
+    }
+    return new TextDecoder('utf-8', { fatal: false }).decode(selectedEntry.data);
+  }, [selectedEntry, isZh]);
+
+  if (loading) {
+    return (
+      <div className="flex h-full items-center justify-center gap-2 text-xs text-slate-400">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        <span>{isZh ? '正在解析压缩包目录…' : 'Inspecting archive contents…'}</span>
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="m-4 rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs text-rose-700">
+        {isZh ? `压缩包解析失败：${error}` : `Archive inspection failed: ${error}`}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-white">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 bg-slate-50/80 px-3 py-2">
+        <span className="inline-flex items-center gap-1 rounded-md bg-slate-200/80 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
+          <Archive className="h-3 w-3" />
+          ARCHIVE
+        </span>
+        <span className="font-mono text-[11px] text-slate-500">
+          {entries.length} {isZh ? '项' : 'entries'} · {formatBytes(totalSize)}
+        </span>
+        <div className="relative ml-auto flex min-w-[140px] max-w-xs flex-1 items-center">
+          <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={isZh ? '搜索压缩包内文件…' : 'Filter archive entries…'}
+            className="w-full rounded-lg border border-slate-200 bg-white py-1 pl-7 pr-2.5 text-[11px] outline-none focus:border-sky-400"
+          />
+        </div>
+        <a
+          href={src}
+          download={fileName}
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:text-slate-900"
+        >
+          <Download className="h-3 w-3" />
+          <span>{isZh ? '下载' : 'Download'}</span>
+        </a>
+      </div>
+
+      <div className="flex min-h-0 flex-1">
+        <div className={`${selectedEntry ? 'w-1/2 border-r border-slate-200/80' : 'w-full'} overflow-auto`}>
+          <table className="w-full text-left text-[11.5px]">
+            <thead className="sticky top-0 bg-slate-50 text-slate-500">
+              <tr>
+                <th className="border-b border-slate-200 px-3 py-1.5 font-medium">
+                  {isZh ? '路径' : 'Path'}
+                </th>
+                <th className="w-24 border-b border-slate-200 px-3 py-1.5 text-right font-medium">
+                  {isZh ? '大小' : 'Size'}
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.slice(0, 500).map((entry) => {
+                const active = selectedEntry?.path === entry.path;
+                return (
+                  <tr
+                    key={entry.path}
+                    onClick={() => !entry.isDir && setSelectedEntry(entry)}
+                    className={`${
+                      entry.isDir ? 'text-slate-500' : 'cursor-pointer hover:bg-sky-50/50'
+                    } ${active ? 'bg-sky-50 text-sky-800' : ''}`}
+                  >
+                    <td className="px-3 py-1.5 font-mono">
+                      <span className="inline-flex items-center gap-1.5">
+                        {entry.isDir ? (
+                          <Folder className="h-3.5 w-3.5 text-amber-500" />
+                        ) : (
+                          <FileText className="h-3.5 w-3.5 text-slate-400" />
+                        )}
+                        <span className="break-all">{entry.path}</span>
+                      </span>
+                    </td>
+                    <td className="px-3 py-1.5 text-right font-mono text-[10.5px] text-slate-400">
+                      {entry.isDir ? '—' : formatBytes(entry.size)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {selectedEntry && (
+          <div className="flex w-1/2 min-w-0 flex-col bg-slate-50/40">
+            <div className="flex items-center justify-between border-b border-slate-200/80 bg-white px-3 py-1.5">
+              <span className="truncate font-mono text-[11px] font-medium text-slate-700">
+                {selectedEntry.path}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedEntry(null)}
+                className="text-[11px] text-slate-400 hover:text-slate-700"
+              >
+                {isZh ? '关闭' : 'Close'}
+              </button>
+            </div>
+            <pre className="min-h-0 flex-1 overflow-auto p-3 font-mono text-[11px] leading-5 text-slate-700">
+              {selectedText}
+            </pre>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

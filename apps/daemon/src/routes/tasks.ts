@@ -602,6 +602,24 @@ export function registerTaskRoutes(
     return c.json({ path: filePath, content });
   });
 
+  app.get('/api/tasks/:id/db-inspect', async (c) => {
+    const filePath = c.req.query('path');
+    if (!filePath) return c.json({ error: 'Missing path query parameter' }, 400);
+    const table = c.req.query('table') || undefined;
+    const rawLimit = Number.parseInt(c.req.query('limit') ?? '100', 10);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(500, rawLimit)) : 100;
+    try {
+      const result = await runtime.inspectTaskDatabase(c.req.param('id'), filePath, table, limit);
+      if (!result) return c.json({ error: 'Database file not found or path not allowed' }, 404);
+      return c.json(result);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : 'Failed to inspect database' },
+        500
+      );
+    }
+  });
+
   app.get('/api/tasks/:id/diff', async (c) => {
     const diff = await runtime.getDiffAsync(c.req.param('id'));
     if (!diff) return c.json({ error: 'Task not found' }, 404);

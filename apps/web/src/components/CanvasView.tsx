@@ -1920,14 +1920,10 @@ function CanvasWorkspace() {
       },
       {
         id: 'w-delete',
-        label: isZh ? '彻底删除会话' : 'Delete Session',
+        label: isZh ? '删除或归档会话' : 'Archive / Delete Session',
         icon: <Trash2 className="h-3.5 w-3.5" />,
         danger: true,
-        onSelect: () => {
-          if (window.confirm(isZh ? `确定彻底删除会话 "${targetTask.title}"？` : `Delete session "${targetTask.title}"?`)) {
-            void api.deleteTask(targetTask.id);
-          }
-        }
+        onSelect: () => usePhasorStore.getState().requestDeleteTask(targetTask.id)
       }
     ];
   };

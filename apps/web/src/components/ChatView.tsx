@@ -1,4 +1,6 @@
 import {
+  Archive,
+  ArchiveRestore,
   ArrowRightLeft,
   ArrowUpRight,
   ChevronRight,
@@ -10,7 +12,8 @@ import {
   Play,
   Plus,
   Sparkles,
-  Square
+  Square,
+  Trash2
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
@@ -32,6 +35,7 @@ export function ChatView() {
     hydrateTasks,
     openProcessTreeInInspector,
     setShowCreateModal,
+    requestDeleteTask,
     stopRun,
     promoteSessionToTask,
     mergeSubTopicToParent,
@@ -388,6 +392,37 @@ export function ChatView() {
           <div className="pointer-events-none absolute right-0 bottom-0 left-0 h-[2px] phasor-header-laser" />
         )}
       </div>
+
+      {/* Archived Banner with One-Click Restore */}
+      {task.archived && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/80 bg-amber-50/75 px-4 py-2 text-xs">
+          <div className="flex min-w-0 items-center gap-2 text-amber-900">
+            <Archive className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+            <span className="font-semibold">{t.sidebar.archivedBannerTitle}</span>
+            <span className="hidden truncate text-[11px] text-amber-700/90 sm:inline">
+              · {t.sidebar.archivedBannerDesc}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void api.updateTask(task.id, { archived: false })}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 shadow-2xs transition hover:bg-emerald-50"
+            >
+              <ArchiveRestore className="h-3 w-3" />
+              <span>{t.sidebar.taskDeleteModal.restoreNow}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => requestDeleteTask(task.id)}
+              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-medium text-rose-600 transition hover:bg-rose-50"
+            >
+              <Trash2 className="h-3 w-3" />
+              <span>{t.sidebar.deletePermanently}</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Workspace Multi-Agent Tab Bar (when coordinator + workers share this topic) */}
       {rootTopic && childSubTopics.length > 0 && (

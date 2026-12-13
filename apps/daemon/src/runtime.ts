@@ -303,14 +303,14 @@ export function collectDelegationRunReport(runNodes: EventNode[], maxChars = 24_
 }
 
 const INLINE_PREVIEW_INTENT_RE =
-  /(展示|预览|演示|动效|动画|交互|原型|方案对比|卡片|效果图|界面方案|画给我看|画出来|可视化|在这个页面|直接看|直接展示|做几个方案|\b(preview|mockup|prototype|interactive|widget|visuali[sz]e|showcase|animation|interactive\s+demo|visual\s+demo|ui\s+demo|compare\s+designs?|render\s+inline|show\s+(?:me\s+)?inline)\b)/i;
+  /(展示|预览|演示|动效|动画|交互|原型|方案对比|卡片|效果图|界面方案|画给我看|画出来|可视化|在这个页面|直接看|直接展示|做几个方案|组件|页面|弹窗|表单|仪表盘|流程图|架构图|图表|接口文档|\b(preview|mockup|prototype|interactive|widget|visuali[sz]e|showcase|animation|interactive\s+demo|visual\s+demo|ui\s+demo|compare\s+designs?|render\s+inline|show\s+(?:me\s+)?inline|react|jsx|tsx|component|dashboard|diagram|flowchart|chart|openapi|swagger)\b)/i;
 
 export const PHASOR_INLINE_PREVIEW_HINT = `[Phasor Inline Preview]
-You are running inside Phasor chat, which natively renders fenced \`\`\`html-preview blocks as live interactive sandboxed cards directly in the conversation (supported identically for ALL agents).
-Rules when the user asks to visually preview, animate, demonstrate, or compare UI/icon/design variants directly on this page:
+You are running inside Phasor chat, which natively renders fenced \`\`\`html-preview, \`\`\`tsx-preview / \`\`\`jsx-preview (offline React + Tailwind sandbox), \`\`\`openapi / \`\`\`swagger (interactive API docs), \`\`\`mermaid, and \`\`\`svg blocks directly in the conversation (supported identically for ALL agents).
+Rules when the user asks to visually preview, animate, demonstrate, build a UI/component prototype, document an API, or compare design variants directly on this page:
 1. Do at most 2-3 quick read-only checks for brand colors/motifs (NEVER write Python scripts to crop/grid-measure PNG pixels).
-2. Keep reasoning VERY BRIEF (< 500 words). NEVER draft or rehearse HTML/CSS/SVG/JS code inside thinking — write the code directly in your final response so output tokens are not spent in thinking.
-3. Output ONE concise, self-contained \`\`\`html-preview block (~150-300 lines: pure HTML + inline <style> + inline <script>/<svg>, zero external CDN links) directly in your reply. Do NOT return external cloud preview URLs or only save a local .html/.gif file and tell the user to open it externally.`;
+2. Keep reasoning VERY BRIEF (< 500 words). NEVER draft or rehearse HTML/CSS/SVG/JS/JSX code inside thinking — write the code directly in your final response so output tokens are not spent in thinking.
+3. Output ONE concise, self-contained fenced block directly in your reply: \`\`\`html-preview (~150-300 lines, pure HTML + inline <style> + inline <script>/<svg>, zero external CDN links), OR \`\`\`tsx-preview / \`\`\`jsx-preview (self-contained default-exported React component using hooks & Tailwind classes, zero external imports), OR \`\`\`openapi / \`\`\`mermaid / \`\`\`svg as appropriate. Do NOT return external cloud preview URLs or only save a local .html/.gif file and tell the user to open it externally.`;
 
 export const PHASOR_WORKER_SUBTOPIC_HINT = `[Phasor Worker Sub-Topic]
 You are executing inside a dispatched Phasor worker sub-topic (PHASOR_PARENT_TASK_ID is set).

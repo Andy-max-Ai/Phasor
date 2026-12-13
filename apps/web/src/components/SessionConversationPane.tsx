@@ -1546,10 +1546,10 @@ function WorkerSpawnGroupCard({
       </div>
 
       {/* Vertical Optical Timeline */}
-      <div className="relative space-y-2.5 pl-5">
+      <div className="relative space-y-2.5 pl-4">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-1.5 left-[6px] top-1 w-[1.5px] overflow-hidden rounded-full bg-slate-200/90"
+          className="pointer-events-none absolute bottom-1.5 left-[4px] top-1 w-[1.5px] overflow-hidden rounded-full bg-slate-200/90"
         >
           {anyRunning && <div className="phasor-timeline-rail-pulse" />}
         </div>
@@ -1581,18 +1581,6 @@ function WorkerSpawnGroupCard({
                     : 'border-[#E6E9EF] bg-white'
               }`}
             >
-              {/* Timeline Rail Node Dot */}
-              <span
-                aria-hidden="true"
-                className={`absolute -left-[17px] top-[18px] h-[7px] w-[7px] rounded-full border-[1.8px] ${
-                  isRunning
-                    ? 'border-indigo-600 bg-white shadow-[0_0_0_3px_rgba(79,70,229,0.14)]'
-                    : isFailed
-                      ? 'border-rose-500 bg-rose-500'
-                      : 'border-emerald-500 bg-emerald-500'
-                }`}
-              />
-
               {/* Timeline Item Header */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-1.5">

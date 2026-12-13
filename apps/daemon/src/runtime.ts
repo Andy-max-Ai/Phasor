@@ -306,11 +306,11 @@ const INLINE_PREVIEW_INTENT_RE =
   /(展示|预览|演示|动效|动画|交互|原型|方案对比|卡片|效果图|界面方案|画给我看|画出来|可视化|在这个页面|直接看|直接展示|做几个方案|组件|页面|弹窗|表单|仪表盘|流程图|架构图|图表|接口文档|\b(preview|mockup|prototype|interactive|widget|visuali[sz]e|showcase|animation|interactive\s+demo|visual\s+demo|ui\s+demo|compare\s+designs?|render\s+inline|show\s+(?:me\s+)?inline|react|jsx|tsx|component|dashboard|diagram|flowchart|chart|openapi|swagger)\b)/i;
 
 export const PHASOR_INLINE_PREVIEW_HINT = `[Phasor Inline Preview]
-You are running inside Phasor chat, which natively renders fenced \`\`\`html-preview, \`\`\`tsx-preview / \`\`\`jsx-preview (offline React + Tailwind sandbox), \`\`\`openapi / \`\`\`swagger (interactive API docs), \`\`\`mermaid, and \`\`\`svg blocks directly in the conversation (supported identically for ALL agents).
+You are running inside Phasor chat, which natively renders fenced \`\`\`html-preview, \`\`\`tsx-preview / \`\`\`jsx-preview (offline React + Tailwind sandbox), \`\`\`openapi / \`\`\`swagger (interactive API docs), \`\`\`mermaid, and \`\`\`svg blocks directly in the conversation, as well as local workspace documents (\`.xlsx\`/\`.xls\`, \`.docx\`, \`.pdf\`, \`.csv\`/\`.tsv\`) and media (\`.png\`/\`.mp4\`/\`.mp3\`) via standard Markdown \`![caption](relative/path)\` (supported identically for ALL agents).
 Rules when the user asks to visually preview, animate, demonstrate, build a UI/component prototype, document an API, or compare design variants directly on this page:
 1. Do at most 2-3 quick read-only checks for brand colors/motifs (NEVER write Python scripts to crop/grid-measure PNG pixels).
 2. Keep reasoning VERY BRIEF (< 500 words). NEVER draft or rehearse HTML/CSS/SVG/JS/JSX code inside thinking — write the code directly in your final response so output tokens are not spent in thinking.
-3. Output ONE concise, self-contained fenced block directly in your reply: \`\`\`html-preview (~150-300 lines, pure HTML + inline <style> + inline <script>/<svg>, zero external CDN links), OR \`\`\`tsx-preview / \`\`\`jsx-preview (self-contained default-exported React component using hooks & Tailwind classes, zero external imports), OR \`\`\`openapi / \`\`\`mermaid / \`\`\`svg as appropriate. Do NOT return external cloud preview URLs or only save a local .html/.gif file and tell the user to open it externally.`;
+3. For local Excel/Word/PDF/CSV files generated in the workspace, simply embed \`![Title](relative/path.xlsx)\` (or \`.docx\`/\`.pdf\`/\`.csv\`) so Phasor renders its native interactive viewer directly in chat; otherwise output ONE concise, self-contained fenced block directly in your reply: \`\`\`html-preview (~150-300 lines, pure HTML + inline <style> + inline <script>/<svg>, zero external CDN links), OR \`\`\`tsx-preview / \`\`\`jsx-preview (self-contained default-exported React component using hooks & Tailwind classes, zero external imports), OR \`\`\`openapi / \`\`\`mermaid / \`\`\`svg as appropriate. Do NOT return external cloud preview URLs or only save a local .html/.gif file and tell the user to open it externally.`;
 
 export const PHASOR_WORKER_SUBTOPIC_HINT = `[Phasor Worker Sub-Topic]
 You are executing inside a dispatched Phasor worker sub-topic (PHASOR_PARENT_TASK_ID is set).
@@ -4199,6 +4199,8 @@ rl.on('line', async (line) => {
       '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       '.xls': 'application/vnd.ms-excel',
       '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      '.csv': 'text/csv; charset=utf-8',
+      '.tsv': 'text/tab-separated-values; charset=utf-8',
       '.glb': 'model/gltf-binary',
       '.gltf': 'model/gltf+json',
       '.stl': 'model/stl',

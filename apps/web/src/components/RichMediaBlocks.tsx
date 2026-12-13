@@ -2,14 +2,18 @@ import 'katex/dist/katex.min.css';
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpRight,
   Check,
   Code2,
   Copy,
   Download,
   ExternalLink,
   Eye,
+  FileSpreadsheet,
+  FileText,
   Film,
   Image as ImageIcon,
+  Loader2,
   Maximize2,
   Monitor,
   Music,
@@ -26,10 +30,11 @@ import {
   ZoomIn,
   ZoomOut
 } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   buildSandboxedWidgetSrcDoc,
+  type InlineDocumentUrlKind,
   parseCsvTable,
   sanitizeSvgMarkup
 } from '../lib/previewUtils';
@@ -1678,5 +1683,237 @@ export function PdfEmbedPreview({
         className="w-full flex-1 border-0 bg-white"
       />
     </div>
+  );
+}
+
+const LazyExcelPreview = lazy(() =>
+  import('./previews/BinaryFilePreviews').then((m) => ({ default: m.ExcelPreview }))
+);
+const LazyWordDocxPreview = lazy(() =>
+  import('./previews/BinaryFilePreviews').then((m) => ({ default: m.WordDocxPreview }))
+);
+
+function InlineCsvUrlPreview({
+  src,
+  fileName,
+  isZh = true
+}: {
+  src: string;
+  fileName: string;
+  isZh?: boolean;
+}) {
+  const [content, setContent] = useState<string>('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    void (async () => {
+      try {
+        const res = await fetch(src);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        if (!cancelled) setContent(text);
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
+
+  if (loading) {
+    return (
+      <div className="flex h-full items-center justify-center gap-2 text-xs text-slate-400">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        <span>{isZh ? '正在读取表格…' : 'Loading table…'}</span>
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="m-3 rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs text-rose-700">
+        {isZh ? `表格加载失败：${error}` : `Table load failed: ${error}`}
+      </div>
+    );
+  }
+  return <CsvTablePreview content={content} filePath={fileName} isZh={isZh} />;
+}
+
+const DOC_BADGE_META: Record<
+  InlineDocumentUrlKind,
+  { tag: string; badgeClass: string; heightClass: string }
+> = {
+  excel: {
+    tag: 'EXCEL',
+    badgeClass: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70',
+    heightClass: 'h-[340px]'
+  },
+  csv: {
+    tag: 'CSV',
+    badgeClass: 'bg-teal-50 text-teal-700 ring-1 ring-teal-200/70',
+    heightClass: 'h-[340px]'
+  },
+  word: {
+    tag: 'WORD',
+    badgeClass: 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70',
+    heightClass: 'h-[360px]'
+  },
+  pdf: {
+    tag: 'PDF',
+    badgeClass: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200/70',
+    heightClass: 'h-[440px]'
+  }
+};
+
+export function InlineDocumentPreviewCard({
+  src,
+  kind,
+  label,
+  rawPath,
+  onOpenFile,
+  silentOnNotFound = false,
+  isZh = true
+}: {
+  src: string;
+  kind: InlineDocumentUrlKind;
+  label?: string;
+  rawPath?: string;
+  onOpenFile?: (filePath: string) => void;
+  silentOnNotFound?: boolean;
+  isZh?: boolean;
+}) {
+  const [fullscreen, setFullscreen] = useState(false);
+  const [availability, setAvailability] = useState<'checking' | 'available' | 'missing'>(
+    silentOnNotFound ? 'checking' : 'available'
+  );
+
+  useEffect(() => {
+    if (!silentOnNotFound) {
+      setAvailability('available');
+      return;
+    }
+    let cancelled = false;
+    setAvailability('checking');
+    void (async () => {
+      try {
+        const res = await fetch(src, { headers: { Range: 'bytes=0-0' } });
+        if (!cancelled) {
+          setAvailability(res.ok || res.status === 206 ? 'available' : 'missing');
+        }
+      } catch {
+        if (!cancelled) setAvailability('missing');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [src, silentOnNotFound]);
+
+  if (availability !== 'available') {
+    return null;
+  }
+
+  const fileName =
+    (rawPath ?? src)
+      .replace(/[#?].*$/, '')
+      .split(/[/\\]/)
+      .pop() || 'document';
+  const displayTitle = label && label.trim() ? label.trim() : fileName;
+  const meta = DOC_BADGE_META[kind];
+
+  const renderPreviewBody = () => {
+    if (kind === 'excel') {
+      return (
+        <Suspense
+          fallback={
+            <div className="flex h-full items-center justify-center gap-2 text-xs text-slate-400">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>{isZh ? '正在加载 Excel 预览…' : 'Loading Excel preview…'}</span>
+            </div>
+          }
+        >
+          <LazyExcelPreview src={src} fileName={fileName} isZh={isZh} />
+        </Suspense>
+      );
+    }
+    if (kind === 'word') {
+      return (
+        <Suspense
+          fallback={
+            <div className="flex h-full items-center justify-center gap-2 text-xs text-slate-400">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>{isZh ? '正在加载 Word 预览…' : 'Loading Word preview…'}</span>
+            </div>
+          }
+        >
+          <LazyWordDocxPreview src={src} fileName={fileName} isZh={isZh} />
+        </Suspense>
+      );
+    }
+    if (kind === 'pdf') {
+      return <PdfEmbedPreview src={src} fileName={fileName} isZh={isZh} />;
+    }
+    return <InlineCsvUrlPreview src={src} fileName={fileName} isZh={isZh} />;
+  };
+
+  return (
+    <>
+      <div className="my-2.5 overflow-hidden rounded-2xl border border-[#E6E9EF] bg-white shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/75 px-3 py-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold ${meta.badgeClass}`}
+            >
+              {kind === 'excel' || kind === 'csv' ? (
+                <FileSpreadsheet className="h-3 w-3" />
+              ) : (
+                <FileText className="h-3 w-3" />
+              )}
+              {meta.tag}
+            </span>
+            <span className="truncate text-[12px] font-medium text-slate-800" title={rawPath ?? fileName}>
+              {displayTitle}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setFullscreen(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-transparent px-2 py-0.5 text-[11px] font-medium text-slate-500 transition hover:border-slate-200 hover:bg-white hover:text-slate-800"
+            >
+              <Maximize2 className="h-3 w-3" />
+              <span>{isZh ? '全屏' : 'Expand'}</span>
+            </button>
+            {onOpenFile && rawPath && (
+              <button
+                type="button"
+                onClick={() => onOpenFile(rawPath)}
+                className="inline-flex items-center gap-0.5 rounded-lg border border-transparent px-2 py-0.5 text-[11px] font-medium text-slate-500 transition hover:border-indigo-200/80 hover:bg-indigo-50/80 hover:text-indigo-600"
+              >
+                <span>{isZh ? '文件面板' : 'Files'}</span>
+                <ArrowUpRight className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        </div>
+        <div className={`flex ${meta.heightClass} min-h-0 flex-col overflow-hidden bg-white`}>
+          {renderPreviewBody()}
+        </div>
+      </div>
+
+      <PreviewModalPortal
+        open={fullscreen}
+        onClose={() => setFullscreen(false)}
+        title={displayTitle}
+      >
+        <div className="flex h-full min-h-0 flex-col bg-white">{renderPreviewBody()}</div>
+      </PreviewModalPortal>
+    </>
   );
 }

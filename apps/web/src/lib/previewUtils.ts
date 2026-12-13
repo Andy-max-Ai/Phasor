@@ -149,7 +149,10 @@ export function parseTarBuffer(bytes: Uint8Array): ArchiveEntryItem[] {
   return entries;
 }
 
-export function classifyMediaUrlKind(rawUrl: string): 'image' | 'video' | 'audio' {
+export type InlineMediaUrlKind = 'image' | 'video' | 'audio' | 'excel' | 'word' | 'pdf' | 'csv';
+export type InlineDocumentUrlKind = 'excel' | 'word' | 'pdf' | 'csv';
+
+export function classifyMediaUrlKind(rawUrl: string): InlineMediaUrlKind {
   const clean = rawUrl.trim();
   if (/^data:video\//i.test(clean)) return 'video';
   if (/^data:audio\//i.test(clean)) return 'audio';
@@ -157,7 +160,61 @@ export function classifyMediaUrlKind(rawUrl: string): 'image' | 'video' | 'audio
   const ext = getFileExtension(clean);
   if (VIDEO_EXTS.has(ext)) return 'video';
   if (AUDIO_EXTS.has(ext)) return 'audio';
+  if (EXCEL_EXTS.has(ext)) return 'excel';
+  if (WORD_EXTS.has(ext)) return 'word';
+  if (ext === '.pdf') return 'pdf';
+  if (ext === '.csv' || ext === '.tsv') return 'csv';
   return 'image';
+}
+
+export function isInlineDocumentKind(kind: InlineMediaUrlKind): kind is InlineDocumentUrlKind {
+  return kind === 'excel' || kind === 'word' || kind === 'pdf' || kind === 'csv';
+}
+
+/**
+ * Extracts deduplicated local document references (.xlsx/.xls/.docx/.pdf/.csv/.tsv) mentioned in
+ * Markdown prose (inline code spans or standard links) that were NOT already embedded via `![...]()`.
+ * Used to automatically render native inline document previews right inside the chat window.
+ */
+export function extractInlineDocumentRefs(
+  markdown: string,
+  maxItems = 3
+): Array<{ rawPath: string; kind: InlineDocumentUrlKind }> {
+  if (!markdown) return [];
+  // Strip fenced code blocks so sample snippets never trigger document previews
+  const withoutFences = markdown.replace(/```[\s\S]*?```/g, '');
+
+  const embedded = new Set<string>();
+  const embedRe = /!\[[^\]]*\]\(([^)\s]+)\)/g;
+  let m: RegExpExecArray | null;
+  while ((m = embedRe.exec(withoutFences)) !== null) {
+    const p = (m[1] ?? '').trim().replace(/^file:\/\/\/?/i, '').replace(/[#?].*$/, '').toLowerCase();
+    if (p) embedded.add(p);
+  }
+
+  const results: Array<{ rawPath: string; kind: InlineDocumentUrlKind }> = [];
+  const seen = new Set<string>();
+  const pushIfDoc = (candidate: string) => {
+    if (results.length >= maxItems) return;
+    const raw = candidate.trim();
+    if (!raw || raw.length > 260 || /\s/.test(raw) || /^https?:\/\//i.test(raw)) return;
+    const kind = classifyMediaUrlKind(raw);
+    if (!isInlineDocumentKind(kind)) return;
+    const normKey = raw.replace(/^file:\/\/\/?/i, '').replace(/[#?].*$/, '').replace(/\\/g, '/').toLowerCase();
+    if (!normKey || embedded.has(normKey) || seen.has(normKey)) return;
+    seen.add(normKey);
+    results.push({ rawPath: raw, kind });
+  };
+
+  // Match Markdown links `[label](href)` (skipping `![...]` embeds) and inline code spans `` `path` ``
+  const refRe = /(?<!!)\[[^\]]+\]\(([^)\s]+)\)|`([^`\n]+)`/g;
+  while ((m = refRe.exec(withoutFences)) !== null) {
+    const target = m[1] ?? m[2] ?? '';
+    pushIfDoc(target);
+    if (results.length >= maxItems) break;
+  }
+
+  return results;
 }
 
 export function resolveMediaSrcUrl(

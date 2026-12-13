@@ -4,7 +4,9 @@ import {
   classifyMediaUrlKind,
   classifyPreviewFileKind,
   isBinaryPreviewKind,
+  isOpenApiDocument,
   parseCsvTable,
+  parseTarBuffer,
   resolveMediaSrcUrl,
   sanitizeSvgMarkup,
   shouldAutoPreviewHtmlBlock,
@@ -109,5 +111,49 @@ describe('previewUtils', () => {
         '<div id="app"><button id="btn">Toggle</button></div><script>document.getElementById("btn").onclick=()=>alert("ok");/* interactive demo block */</script>'
       )
     ).toBe(true);
+  });
+
+  it('classifies extended rich preview formats, detects OpenAPI specs, and parses POSIX tar buffers', () => {
+    expect(classifyPreviewFileKind('config/app.json')).toBe('structured');
+    expect(classifyPreviewFileKind('openapi.yaml')).toBe('structured');
+    expect(classifyPreviewFileKind('Cargo.toml')).toBe('structured');
+    expect(classifyPreviewFileKind('src/Card.tsx')).toBe('jsx');
+    expect(classifyPreviewFileKind('src/Demo.jsx')).toBe('jsx');
+    expect(classifyPreviewFileKind('reports/q4.xlsx')).toBe('excel');
+    expect(classifyPreviewFileKind('docs/spec.docx')).toBe('word');
+    expect(classifyPreviewFileKind('data/app.sqlite')).toBe('database');
+    expect(classifyPreviewFileKind('data/analytics.duckdb')).toBe('database');
+    expect(classifyPreviewFileKind('assets/robot.glb')).toBe('model3d');
+    expect(classifyPreviewFileKind('assets/part.stl')).toBe('model3d');
+    expect(classifyPreviewFileKind('fonts/inter.woff2')).toBe('font');
+    expect(classifyPreviewFileKind('fonts/noto.ttf')).toBe('font');
+    expect(classifyPreviewFileKind('dist/bundle.zip')).toBe('archive');
+    expect(classifyPreviewFileKind('dist/release.tar.gz')).toBe('archive');
+
+    expect(supportsRichPreviewTab('structured')).toBe(true);
+    expect(supportsRichPreviewTab('jsx')).toBe(true);
+    expect(isBinaryPreviewKind('excel')).toBe(true);
+    expect(isBinaryPreviewKind('word')).toBe(true);
+    expect(isBinaryPreviewKind('database')).toBe(true);
+    expect(isBinaryPreviewKind('model3d')).toBe(true);
+    expect(isBinaryPreviewKind('font')).toBe(true);
+    expect(isBinaryPreviewKind('archive')).toBe(true);
+
+    expect(isOpenApiDocument({ openapi: '3.1.0', paths: { '/health': { get: {} } } })).toBe(true);
+    expect(isOpenApiDocument({ swagger: '2.0', paths: { '/ping': { get: {} } } })).toBe(true);
+    expect(isOpenApiDocument({ name: 'phasor', version: '0.1.0' })).toBe(false);
+
+    // Build a minimal valid 1024-byte POSIX tar archive with one file ("hello.txt" -> "hi!")
+    const tar = new Uint8Array(1536);
+    const enc = new TextEncoder();
+    tar.set(enc.encode('hello.txt'), 0);
+    tar.set(enc.encode('00000000003\0'), 124); // octal size = 3
+    tar[156] = 48; // '0' regular file
+    tar.set(enc.encode('hi!'), 512);
+    const entries = parseTarBuffer(tar);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.path).toBe('hello.txt');
+    expect(entries[0]?.size).toBe(3);
+    expect(new TextDecoder().decode(entries[0]?.data)).toBe('hi!');
   });
 });

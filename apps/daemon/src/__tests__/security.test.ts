@@ -250,4 +250,48 @@ describe('daemon HTTP app', () => {
     expect(rawAfter.channels.webhooks).toHaveLength(1);
     expect(rawAfter.channels.webhooks[0]?.secret).toBe('wh-secret-888');
   });
+
+  it('inspects read-only SQLite databases inside task worktree via /api/tasks/:id/db-inspect and blocks traversal', async () => {
+    const { app, runtime } = createTestDaemon();
+    const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'phasor-db-test-'));
+    cleanups.push(() => fs.rmSync(repoDir, { recursive: true, force: true }));
+
+    const dbPath = path.join(repoDir, 'sample.sqlite');
+    const sqliteMod = (await import('node:sqlite')) as {
+      DatabaseSync: new (p: string) => { exec: (sql: string) => void; close: () => void };
+    };
+    const db = new sqliteMod.DatabaseSync(dbPath);
+    try {
+      db.exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO users VALUES (1, 'Alice'), (2, 'Bob');");
+    } finally {
+      db.close();
+    }
+
+    const task = runtime.createTask(
+      CreateTaskInputSchema.parse({
+        title: 'SQLite Inspect Test',
+        description: '',
+        repoPath: repoDir,
+        useWorktree: false,
+        activeAgentId: 'simulator'
+      })
+    );
+
+    const okRes = await app.request(`/api/tasks/${task.id}/db-inspect?path=sample.sqlite`);
+    expect(okRes.status).toBe(200);
+    const body = (await okRes.json()) as {
+      engine: string;
+      tables: Array<{ name: string; rowCount: number }>;
+      activeTable: string;
+      rows: Array<{ id: number; name: string }>;
+    };
+    expect(body.engine).toBe('sqlite');
+    expect(body.activeTable).toBe('users');
+    expect(body.tables[0]?.rowCount).toBe(2);
+    expect(body.rows).toHaveLength(2);
+    expect(body.rows[0]?.name).toBe('Alice');
+
+    const traversalRes = await app.request(`/api/tasks/${task.id}/db-inspect?path=../outside.sqlite`);
+    expect(traversalRes.status).toBe(404);
+  });
 });

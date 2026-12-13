@@ -1,5 +1,46 @@
-export type DelegationMode = 'parallel' | 'pipeline' | 'dag';
+export type DelegationMode = 'parallel' | 'pipeline' | 'dag' | 'loop';
 export type DelegationSelectionSource = 'explicit' | 'auto';
+export type LoopCriticVerdict = 'pass' | 'revise';
+
+export const DEFAULT_LOOP_MAX_ROUNDS = 3;
+export const MAX_LOOP_MAX_ROUNDS = 5;
+
+export function clampLoopMaxRounds(raw?: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return DEFAULT_LOOP_MAX_ROUNDS;
+  return Math.max(1, Math.min(MAX_LOOP_MAX_ROUNDS, Math.round(raw)));
+}
+
+/**
+ * Evaluates a critic/reviewer step's output to decide whether a bounded loop
+ * has passed or should feed back into another revision round.
+ */
+export function evaluateLoopCriticVerdict(rawReport: string): LoopCriticVerdict {
+  const text = rawReport.trim();
+  if (!text) return 'pass';
+
+  // 1. Explicit structured VERDICT markers (prefer the last occurrence in case prompt examples are quoted)
+  const verdictMatches = [...text.matchAll(/\bVERDICT\s*[:：]\s*(PASS|APPROVED|LGTM|REVISE|FAIL|FAILED|REJECT|NEEDS[_\s-]?CHANGES|FIX)\b/gi)];
+  if (verdictMatches.length > 0) {
+    const lastVerdict = verdictMatches[verdictMatches.length - 1][1].toUpperCase();
+    return lastVerdict === 'PASS' || lastVerdict === 'APPROVED' || lastVerdict === 'LGTM'
+      ? 'pass'
+      : 'revise';
+  }
+
+  // 2. Fallback heuristic on the tail conclusion
+  const tail = text.slice(-1200);
+  const explicitFail =
+    /(审查未通过|评审未通过|验收未通过|测试失败|单测失败|未能通过|需要修复|仍存在.{0,8}问题|请修复以下问题|changes requested|tests? failed|needs revision|do not merge)/i.test(
+      tail
+    );
+  const explicitPass =
+    /(审查通过|评审通过|验收通过|全部通过|测试通过|单测通过|无问题|没有发现问题|未发现问题|可以合并|\bLGTM\b|\ball tests? pass(?:ed)?\b|\bno issues found\b|\bapproved\b)/i.test(
+      tail
+    );
+  if (explicitFail && !explicitPass) return 'revise';
+  if (explicitPass) return 'pass';
+  return 'pass';
+}
 
 /**
  * Detects unambiguous explicit user topology directives so explicit instructions
@@ -8,6 +49,15 @@ export type DelegationSelectionSource = 'explicit' | 'auto';
 export function detectExplicitDelegationMode(text: string): DelegationMode | null {
   const trimmed = text.trim();
   if (!trimmed) return null;
+
+  // 0. Explicit bounded loop / critic / debate directives
+  if (
+    /(迭代闭环|对抗审查|循环审查|循环修复|写.{0,8}审.{0,8}循环|回炉修复|交叉互评|多引擎辩论|bounded\s+loop|critic\s+loop|review\s+loop|iterative\s+loop)/i.test(
+      trimmed
+    )
+  ) {
+    return 'loop';
+  }
 
   // 1. Explicit mixed fan-out / fan-in / diamond DAG directives (check before pure parallel/pipeline)
   if (
@@ -165,7 +215,7 @@ export function normalizeDelegationPlan(
         }
       }
     }
-  } else if (requestedMode === 'pipeline' && rawSteps.length >= 2) {
+  } else if ((requestedMode === 'pipeline' || requestedMode === 'loop') && rawSteps.length >= 2) {
     for (let i = 1; i < rawSteps.length; i++) {
       depIndicesPerStep[i] = [i - 1];
     }
@@ -206,6 +256,8 @@ export function normalizeDelegationPlan(
   let effectiveMode: DelegationMode;
   if (normalizedSteps.length <= 1) {
     effectiveMode = 'parallel';
+  } else if (requestedMode === 'loop') {
+    effectiveMode = 'loop';
   } else {
     const anyDeps = normalizedSteps.some((s) => s.dependsOnStepIds.length > 0);
     if (!anyDeps) {

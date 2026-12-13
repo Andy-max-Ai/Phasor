@@ -61,6 +61,8 @@
   html[data-laser="off"] .phasor-relay-aura,
   html[data-laser="off"] .phasor-dag-beam-flow,
   html[data-laser="off"] .phasor-dag-beam-flow-soft,
+  html[data-laser="off"] .phasor-delegation-card-active,
+  html[data-laser="off"] .phasor-delegation-top-laser,
   html[data-laser="off"] .phasor-delegation-running,
   html[data-laser="off"] .phasor-delegation-running::before,
   html[data-laser="off"] .phasor-delegation-sheen {
@@ -75,7 +77,8 @@
   html[data-laser="off"] .phasor-relay-drop,
   html[data-laser="off"] .phasor-relay-drop-soft,
   html[data-laser="off"] .phasor-dag-beam-flow,
-  html[data-laser="off"] .phasor-dag-beam-flow-soft {
+  html[data-laser="off"] .phasor-dag-beam-flow-soft,
+  html[data-laser="off"] .phasor-delegation-top-laser {
     opacity: 0 !important;
   }
 
@@ -951,24 +954,43 @@
   animation: phasor-hub-err-pulse 1.5s ease-in-out infinite;
 }
 
-/* Flowing optical border wrapper for actively executing delegated agent cards */
-.phasor-delegation-running {
-  position: relative;
-  border-radius: 1rem;
-  padding: 1.5px;
-  background: conic-gradient(
-    from var(--phasor-beam-angle),
-    rgba(226, 232, 240, 0.85) 0deg,
-    rgba(226, 232, 240, 0.85) 215deg,
-    rgba(16, 185, 129, 0.78) 265deg,
-    rgba(14, 165, 233, 0.95) 310deg,
-    rgba(139, 92, 246, 0.82) 340deg,
-    rgba(226, 232, 240, 0.85) 360deg
+/* Clean porcelain active aura + subtle inner top laser hairline for running delegated cards */
+@keyframes phasor-delegation-aura {
+  0%, 100% {
+    box-shadow:
+      0 2px 14px -4px rgba(14, 165, 233, 0.16),
+      0 0 0 1px rgba(56, 189, 248, 0.24);
+  }
+  50% {
+    box-shadow:
+      0 6px 22px -6px rgba(14, 165, 233, 0.28),
+      0 0 0 1px rgba(14, 165, 233, 0.42);
+  }
+}
+
+@keyframes phasor-top-laser-slide {
+  0% {
+    transform: translateX(-115%);
+  }
+  100% {
+    transform: translateX(280%);
+  }
+}
+
+.phasor-delegation-card-active {
+  animation: phasor-delegation-aura 2.2s ease-in-out infinite;
+}
+
+.phasor-delegation-top-laser {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(16, 185, 129, 0.72) 25%,
+    rgba(14, 165, 233, 0.95) 58%,
+    rgba(139, 92, 246, 0.85) 84%,
+    transparent 100%
   );
-  animation: phasor-beam-rotate 2.4s linear infinite;
-  box-shadow:
-    0 6px 24px -6px rgba(14, 165, 233, 0.22),
-    0 2px 10px -3px rgba(16, 185, 129, 0.14);
+  animation: phasor-top-laser-slide 1.85s cubic-bezier(0.35, 0, 0.25, 1) infinite;
 }
 
 .phasor-delegation-sheen {

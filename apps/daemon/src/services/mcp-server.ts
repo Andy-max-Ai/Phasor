@@ -595,9 +595,14 @@ export const PHASOR_MCP_TOOLS: McpToolDefinition[] = [
         },
         mode: {
           type: 'string',
-          enum: ['parallel', 'pipeline', 'dag'],
+          enum: ['parallel', 'pipeline', 'dag', 'loop'],
           description:
-            'Dispatch mode (EXPLICIT USER DIRECTIVE ALWAYS TAKES PRECEDENCE — strictly obey if the user specifies parallel, serial/pipeline, or staged fan-out/fan-in; only decide autonomously when unspecified): "parallel" runs all tasks concurrently; "pipeline" runs tasks strictly one-by-one in a single call; "dag" supports staged fan-out/fan-in and diamond workflows ([A || B] -> C or A -> [B || C] -> D) via task id + dependsOn.'
+            'Dispatch mode (EXPLICIT USER DIRECTIVE ALWAYS TAKES PRECEDENCE — strictly obey if the user specifies parallel, serial/pipeline, staged fan-out/fan-in dag, or bounded critic loop; only decide autonomously when unspecified): "parallel" runs all tasks concurrently; "pipeline" runs tasks strictly one-by-one in a single call; "dag" supports staged fan-out/fan-in and diamond workflows ([A || B] -> C or A -> [B || C] -> D) via task id + dependsOn; "loop" runs a bounded implement<->review/test critic cycle (default maxRounds=3, stops on VERDICT: PASS or maxRounds).'
+        },
+        maxRounds: {
+          type: 'number',
+          description:
+            'Optional maximum rounds (1-5, default 3) when mode="loop" to prevent infinite revision loops.'
         },
         summary: {
           type: 'string',
@@ -1123,12 +1128,14 @@ async function executeToolCall(
       }
 
       const hasDeps = normalizedTasks.some((t) => Array.isArray(t.dependsOn) && t.dependsOn.length > 0);
-      const mode: 'parallel' | 'pipeline' | 'dag' =
-        args.mode === 'dag' || hasDeps
-          ? 'dag'
-          : args.mode === 'pipeline'
-            ? 'pipeline'
-            : 'parallel';
+      const mode: 'parallel' | 'pipeline' | 'dag' | 'loop' =
+        args.mode === 'loop'
+          ? 'loop'
+          : args.mode === 'dag' || hasDeps
+            ? 'dag'
+            : args.mode === 'pipeline'
+              ? 'pipeline'
+              : 'parallel';
 
       try {
         const result = runtime.delegateAgentsFromMcp({
@@ -1136,6 +1143,7 @@ async function executeToolCall(
           callerRunId: ctx?.runId,
           viaStdioBridge: ctx?.viaStdioBridge,
           mode,
+          maxRounds: typeof args.maxRounds === 'number' ? args.maxRounds : undefined,
           summary: typeof args.summary === 'string' ? args.summary.trim() : undefined,
           rationale: typeof args.rationale === 'string' ? args.rationale.trim() : undefined,
           tasks: normalizedTasks

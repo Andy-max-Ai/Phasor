@@ -122,6 +122,78 @@ function downloadBlobText(content: string, filename: string, mimeType: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export function FloatingPreviewCapsule({
+  alwaysVisible = false,
+  children
+}: {
+  alwaysVisible?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={`absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-0.5 rounded-full border border-slate-200/90 bg-white/85 p-[3px] shadow-[0_4px_14px_rgba(15,23,42,0.08)] backdrop-blur-md transition-opacity duration-150 ${
+        alwaysVisible
+          ? 'opacity-100'
+          : 'opacity-45 group-hover/preview:opacity-100 focus-within:opacity-100'
+      }`}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function PreviewResizeHandle({
+  currentHeight,
+  onResize,
+  onReset,
+  onDragStateChange,
+  isZh = true
+}: {
+  currentHeight: number;
+  onResize: (nextHeight: number) => void;
+  onReset: () => void;
+  onDragStateChange?: (dragging: boolean) => void;
+  isZh?: boolean;
+}) {
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = currentHeight;
+    onDragStateChange?.(true);
+
+    const onMove = (moveEvt: PointerEvent) => {
+      const nextH = Math.max(140, Math.min(1100, Math.round(startH + (moveEvt.clientY - startY))));
+      onResize(nextH);
+    };
+    const onUp = () => {
+      onDragStateChange?.(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  return (
+    <div
+      role="separator"
+      aria-orientation="horizontal"
+      onPointerDown={handlePointerDown}
+      onDoubleClick={onReset}
+      title={
+        isZh
+          ? '按住上下拖拽调整高度（双击恢复自适应）'
+          : 'Drag vertically to resize (double-click to auto-fit)'
+      }
+      className="group/resize flex h-2.5 w-full cursor-ns-resize items-center justify-center border-t border-transparent bg-white transition-colors hover:border-slate-100 hover:bg-slate-50/80 select-none"
+    >
+      <span className="h-[3px] w-8 rounded-full bg-slate-200/90 transition-all group-hover/resize:w-12 group-hover/resize:bg-slate-400" />
+    </div>
+  );
+}
+
 export function PreviewModalPortal({
   open,
   onClose,
@@ -243,74 +315,69 @@ export function MermaidDiagramBlock({
           e.stopPropagation();
           setCtxMenu({ x: e.clientX, y: e.clientY, data: null });
         }}
-        className="my-2.5 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs"
+        className="group/preview relative my-2.5 overflow-hidden rounded-2xl border border-[#E6E9EF] bg-white shadow-[0_2px_10px_-4px_rgba(15,23,42,0.05)]"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/75 bg-slate-50/90 px-3 py-1.5 text-[11px] text-slate-500">
-          <div className="flex items-center gap-2">
-            <span className="font-mono font-semibold text-indigo-600 uppercase">Mermaid</span>
-            <div className="inline-flex items-center rounded-lg border border-slate-200/90 bg-white p-0.5 text-[10px]">
+        <FloatingPreviewCapsule alwaysVisible={tab === 'code' || isStreaming}>
+          <button
+            type="button"
+            onClick={() => setTab('preview')}
+            title={isZh ? '流程图' : 'Diagram'}
+            className={`inline-flex items-center rounded-full p-1 transition ${
+              tab === 'preview'
+                ? 'bg-slate-100 text-slate-900'
+                : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <Eye className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('code')}
+            title={isZh ? '源码' : 'Code'}
+            className={`inline-flex items-center rounded-full p-1 transition ${
+              tab === 'code'
+                ? 'bg-slate-100 text-slate-900'
+                : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <Code2 className="h-3 w-3" />
+          </button>
+          <span className="mx-0.5 h-3 w-px bg-slate-200/90" />
+          {svg && tab === 'preview' && (
+            <>
               <button
                 type="button"
-                onClick={() => setTab('preview')}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
-                  tab === 'preview' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-500 hover:text-slate-800'
-                }`}
+                onClick={() => {
+                  setZoom(1);
+                  setFullscreen(true);
+                }}
+                title={isZh ? '放大查看' : 'Zoom fullscreen'}
+                className="inline-flex items-center rounded-full p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
               >
-                <Eye className="h-3 w-3" />
-                <span>{isZh ? '流程图' : 'Diagram'}</span>
+                <Maximize2 className="h-3 w-3" />
               </button>
               <button
                 type="button"
-                onClick={() => setTab('code')}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
-                  tab === 'code' ? 'bg-slate-100 text-slate-900' : 'text-slate-500 hover:text-slate-800'
-                }`}
+                onClick={() => downloadBlobText(svg, `diagram-${Date.now()}.svg`, 'image/svg+xml')}
+                title={isZh ? '导出 SVG' : 'Export SVG'}
+                className="inline-flex items-center rounded-full p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
               >
-                <Code2 className="h-3 w-3" />
-                <span>{isZh ? '源码' : 'Code'}</span>
+                <Download className="h-3 w-3" />
               </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1">
-            {svg && tab === 'preview' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setZoom(1);
-                    setFullscreen(true);
-                  }}
-                  title={isZh ? '放大查看' : 'Zoom fullscreen'}
-                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
-                >
-                  <Maximize2 className="h-3 w-3" />
-                  <span>{isZh ? '放大' : 'Expand'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => downloadBlobText(svg, `diagram-${Date.now()}.svg`, 'image/svg+xml')}
-                  title={isZh ? '导出 SVG' : 'Export SVG'}
-                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
-                >
-                  <Download className="h-3 w-3" />
-                  <span>SVG</span>
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => void handleCopy()}
-              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
-            >
-              {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-              <span>{copied ? (isZh ? '已复制' : 'Copied') : isZh ? '复制' : 'Copy'}</span>
-            </button>
-          </div>
-        </div>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleCopy()}
+            title={copied ? (isZh ? '已复制' : 'Copied') : isZh ? '复制源码' : 'Copy'}
+            className="inline-flex items-center rounded-full p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+          >
+            {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+          </button>
+        </FloatingPreviewCapsule>
 
         {tab === 'preview' && !isStreaming && svg ? (
-          <div className="overflow-x-auto bg-white p-4">
+          <div className="overflow-x-auto bg-white px-4 py-5">
             <div
               className="flex min-w-0 justify-center [&_svg]:h-auto [&_svg]:max-w-full"
               dangerouslySetInnerHTML={{ __html: svg }}
@@ -319,18 +386,18 @@ export function MermaidDiagramBlock({
         ) : (
           <div className="bg-slate-50/70">
             {tab === 'preview' && isStreaming && (
-              <div className="flex items-center gap-1.5 border-b border-slate-200/70 bg-indigo-50/60 px-3 py-1 text-[10.5px] text-indigo-700">
-                <Sparkles className="h-3 w-3 animate-pulse" />
+              <div className="flex items-center gap-1.5 border-b border-slate-200/70 bg-slate-50 px-3 py-1.5 text-[10.5px] text-slate-500">
+                <Sparkles className="h-3 w-3 animate-pulse text-indigo-500" />
                 <span>{isZh ? '图表生成中，完成后自动渲染...' : 'Generating diagram, will render once complete...'}</span>
               </div>
             )}
             {tab === 'preview' && !isStreaming && error && (
-              <div className="border-b border-amber-200 bg-amber-50/80 px-3 py-1.5 text-[10.5px] text-amber-800">
+              <div className="border-b border-amber-200 bg-amber-50/80 px-3 py-1.5 pr-28 text-[10.5px] text-amber-800">
                 {isZh ? 'Mermaid 语法渲染失败，已回退显示源码：' : 'Mermaid render fallback: '}
                 <span className="font-mono">{error.slice(0, 140)}</span>
               </div>
             )}
-            <pre className="overflow-x-auto p-3 font-mono text-[12px] leading-relaxed text-slate-800">
+            <pre className="overflow-x-auto p-3 pt-10 font-mono text-[12px] leading-relaxed text-slate-800">
               <code>{code}</code>
             </pre>
           </div>
@@ -515,36 +582,96 @@ export function SvgPreviewBlock({
         className={
           fillHeight
             ? 'flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white'
-            : 'my-2.5 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs'
+            : 'group/preview relative my-2.5 overflow-hidden rounded-2xl border border-[#E6E9EF] bg-white shadow-[0_2px_10px_-4px_rgba(15,23,42,0.05)]'
         }
       >
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200/75 bg-slate-50/90 px-3 py-1.5 text-[11px] text-slate-500">
-          <div className="flex items-center gap-2">
-            <span className="font-mono font-semibold text-violet-600 uppercase">SVG</span>
-            <div className="inline-flex items-center rounded-lg border border-slate-200/90 bg-white p-0.5 text-[10px]">
+        {fillHeight ? (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-white px-3 py-1.5 text-[11px] text-slate-500">
+            <div className="flex items-center gap-2">
+              <span className="font-mono font-semibold text-slate-600 uppercase">SVG</span>
+              <div className="inline-flex items-center rounded-lg border border-slate-200/90 bg-slate-50 p-0.5 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => setTab('preview')}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
+                    tab === 'preview' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <Eye className="h-3 w-3" />
+                  <span>{isZh ? '预览' : 'Preview'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('code')}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
+                    tab === 'code' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <Code2 className="h-3 w-3" />
+                  <span>{isZh ? '源码' : 'Code'}</span>
+                </button>
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              {tab === 'preview' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setZoom(1);
+                    setFullscreen(true);
+                  }}
+                  title={isZh ? '放大查看' : 'Expand fullscreen'}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                >
+                  <Maximize2 className="h-3 w-3" />
+                  <span>{isZh ? '放大' : 'Expand'}</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setTab('preview')}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
-                  tab === 'preview' ? 'bg-violet-50 text-violet-700' : 'text-slate-500 hover:text-slate-800'
-                }`}
+                onClick={() => downloadBlobText(safeSvg, `graphic-${Date.now()}.svg`, 'image/svg+xml')}
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
               >
-                <Eye className="h-3 w-3" />
-                <span>{isZh ? '预览' : 'Preview'}</span>
+                <Download className="h-3 w-3" />
+                <span>SVG</span>
               </button>
               <button
                 type="button"
-                onClick={() => setTab('code')}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
-                  tab === 'code' ? 'bg-slate-100 text-slate-900' : 'text-slate-500 hover:text-slate-800'
-                }`}
+                onClick={() => void handleCopy()}
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
               >
-                <Code2 className="h-3 w-3" />
-                <span>{isZh ? '源码' : 'Code'}</span>
+                {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                <span>{copied ? (isZh ? '已复制' : 'Copied') : isZh ? '复制' : 'Copy'}</span>
               </button>
             </div>
           </div>
-          <div className="flex items-center gap-1">
+        ) : (
+          <FloatingPreviewCapsule alwaysVisible={tab === 'code'}>
+            <button
+              type="button"
+              onClick={() => setTab('preview')}
+              title={isZh ? '预览' : 'Preview'}
+              className={`inline-flex items-center rounded-full p-1 transition ${
+                tab === 'preview'
+                  ? 'bg-slate-100 text-slate-900'
+                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Eye className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('code')}
+              title={isZh ? '源码' : 'Code'}
+              className={`inline-flex items-center rounded-full p-1 transition ${
+                tab === 'code'
+                  ? 'bg-slate-100 text-slate-900'
+                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Code2 className="h-3 w-3" />
+            </button>
+            <span className="mx-0.5 h-3 w-px bg-slate-200/90" />
             {tab === 'preview' && (
               <button
                 type="button"
@@ -553,30 +680,29 @@ export function SvgPreviewBlock({
                   setFullscreen(true);
                 }}
                 title={isZh ? '放大查看' : 'Expand fullscreen'}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
+                className="inline-flex items-center rounded-full p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
               >
                 <Maximize2 className="h-3 w-3" />
-                <span>{isZh ? '放大' : 'Expand'}</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => downloadBlobText(safeSvg, `graphic-${Date.now()}.svg`, 'image/svg+xml')}
-              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
+              title={isZh ? '导出 SVG' : 'Export SVG'}
+              className="inline-flex items-center rounded-full p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
             >
               <Download className="h-3 w-3" />
-              <span>SVG</span>
             </button>
             <button
               type="button"
               onClick={() => void handleCopy()}
-              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
+              title={copied ? (isZh ? '已复制' : 'Copied') : isZh ? '复制源码' : 'Copy'}
+              className="inline-flex items-center rounded-full p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
             >
               {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-              <span>{copied ? (isZh ? '已复制' : 'Copied') : isZh ? '复制' : 'Copy'}</span>
             </button>
-          </div>
-        </div>
+          </FloatingPreviewCapsule>
+        )}
 
         {tab === 'preview' ? (
           <div
@@ -592,7 +718,7 @@ export function SvgPreviewBlock({
           >
             <div
               className={`flex max-w-full justify-center [&_svg]:h-auto [&_svg]:max-w-full ${
-                fillHeight ? '[&_svg]:max-h-full' : '[&_svg]:max-h-[420px]'
+                fillHeight ? '[&_svg]:max-h-full' : '[&_svg]:max-h-[340px]'
               }`}
               dangerouslySetInnerHTML={{ __html: safeSvg }}
             />
@@ -600,7 +726,7 @@ export function SvgPreviewBlock({
         ) : (
           <pre
             className={`overflow-auto bg-slate-50/70 p-3 font-mono text-[12px] leading-relaxed text-slate-800 ${
-              fillHeight ? 'min-h-0 flex-1' : 'max-h-[460px]'
+              fillHeight ? 'min-h-0 flex-1' : 'max-h-[460px] pt-10'
             }`}
           >
             <code>{code}</code>
@@ -770,6 +896,8 @@ export function HtmlWidgetPreviewBlock({
   const [tab, setTab] = useState<'preview' | 'code'>(defaultPreview ? 'preview' : 'code');
   const userToggledTabRef = useRef(false);
   const [height, setHeight] = useState<number>(240);
+  const [manualHeight, setManualHeight] = useState<number | null>(null);
+  const [isDraggingHeight, setIsDraggingHeight] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [copied, setCopied] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -803,7 +931,7 @@ export function HtmlWidgetPreviewBlock({
     const onMessage = (evt: MessageEvent) => {
       const data = evt.data as { type?: string; id?: string; height?: number } | null;
       if (data?.type === 'phasor-widget-height' && data.id === widgetId && typeof data.height === 'number') {
-        const clamped = Math.max(120, Math.min(640, Math.ceil(data.height)));
+        const clamped = Math.max(120, Math.min(680, Math.ceil(data.height)));
         setHeight((prev) => (Math.abs(prev - clamped) > 2 ? clamped : prev));
       }
     };
@@ -841,53 +969,122 @@ export function HtmlWidgetPreviewBlock({
         className={
           fillHeight
             ? 'flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white'
-            : 'my-2.5 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs'
+            : 'group/preview relative my-2.5 overflow-hidden rounded-2xl border border-[#E6E9EF] bg-white shadow-[0_2px_10px_-4px_rgba(15,23,42,0.05)]'
         }
       >
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200/75 bg-slate-50/90 px-3 py-1.5 text-[11px] text-slate-500">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 font-mono font-semibold text-sky-600 uppercase">
-              <Sparkles className="h-3 w-3" />
-              {defaultPreview ? (isZh ? '交互预览' : 'Interactive Preview') : lang.toUpperCase()}
-            </span>
-            <div className="inline-flex items-center rounded-lg border border-slate-200/90 bg-white p-0.5 text-[10px]">
+        {fillHeight ? (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-white px-3 py-1.5 text-[11px] text-slate-500">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-600 uppercase">
+                {defaultPreview ? (isZh ? '交互预览' : 'Interactive Preview') : lang.toUpperCase()}
+              </span>
+              <div className="inline-flex items-center rounded-lg border border-slate-200/90 bg-slate-50 p-0.5 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    userToggledTabRef.current = true;
+                    setTab('preview');
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
+                    tab === 'preview' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <Eye className="h-3 w-3" />
+                  <span>{isZh ? '预览' : 'Preview'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    userToggledTabRef.current = true;
+                    setTab('code');
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
+                    tab === 'code' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <Code2 className="h-3 w-3" />
+                  <span>{isZh ? '源码' : 'Code'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1">
+              {tab === 'preview' && !isStreaming && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setReloadNonce((n) => n + 1)}
+                    title={isZh ? '重置预览' : 'Reload preview'}
+                    className="rounded p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalViewport('auto');
+                      setModalZoom(1);
+                      setModalTab('preview');
+                      setFullscreen(true);
+                    }}
+                    title={isZh ? '全屏预览' : 'Fullscreen preview'}
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                  >
+                    <Maximize2 className="h-3 w-3" />
+                    <span>{isZh ? '放大' : 'Expand'}</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
-                onClick={() => {
-                  userToggledTabRef.current = true;
-                  setTab('preview');
-                }}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
-                  tab === 'preview' ? 'bg-sky-50 text-sky-700' : 'text-slate-500 hover:text-slate-800'
-                }`}
+                onClick={() => void handleCopy()}
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
               >
-                <Eye className="h-3 w-3" />
-                <span>{isZh ? '预览' : 'Preview'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  userToggledTabRef.current = true;
-                  setTab('code');
-                }}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
-                  tab === 'code' ? 'bg-slate-100 text-slate-900' : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <Code2 className="h-3 w-3" />
-                <span>{isZh ? '源码' : 'Code'}</span>
+                {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                <span>{copied ? (isZh ? '已复制' : 'Copied') : isZh ? '复制' : 'Copy'}</span>
               </button>
             </div>
           </div>
-
-          <div className="flex items-center gap-1">
+        ) : (
+          <FloatingPreviewCapsule alwaysVisible={tab === 'code' || isStreaming}>
+            <button
+              type="button"
+              onClick={() => {
+                userToggledTabRef.current = true;
+                setTab('preview');
+              }}
+              title={isZh ? '预览' : 'Preview'}
+              className={`inline-flex items-center rounded-full p-1 transition ${
+                tab === 'preview'
+                  ? 'bg-slate-100 text-slate-900'
+                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Eye className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                userToggledTabRef.current = true;
+                setTab('code');
+              }}
+              title={isZh ? '源码' : 'Code'}
+              className={`inline-flex items-center rounded-full p-1 transition ${
+                tab === 'code'
+                  ? 'bg-slate-100 text-slate-900'
+                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Code2 className="h-3 w-3" />
+            </button>
+            <span className="mx-0.5 h-3 w-px bg-slate-200/90" />
             {tab === 'preview' && !isStreaming && (
               <>
                 <button
                   type="button"
                   onClick={() => setReloadNonce((n) => n + 1)}
                   title={isZh ? '重置预览' : 'Reload preview'}
-                  className="rounded p-1 text-slate-400 transition hover:bg-white hover:text-slate-800"
+                  className="inline-flex items-center rounded-full p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
                 >
                   <RefreshCw className="h-3 w-3" />
                 </button>
@@ -900,48 +1097,60 @@ export function HtmlWidgetPreviewBlock({
                     setFullscreen(true);
                   }}
                   title={isZh ? '全屏预览' : 'Fullscreen preview'}
-                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
+                  className="inline-flex items-center rounded-full p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
                 >
                   <Maximize2 className="h-3 w-3" />
-                  <span>{isZh ? '放大' : 'Expand'}</span>
                 </button>
               </>
             )}
             <button
               type="button"
               onClick={() => void handleCopy()}
-              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
+              title={copied ? (isZh ? '已复制' : 'Copied') : isZh ? '复制源码' : 'Copy'}
+              className="inline-flex items-center rounded-full p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
             >
               {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-              <span>{copied ? (isZh ? '已复制' : 'Copied') : isZh ? '复制' : 'Copy'}</span>
             </button>
-          </div>
-        </div>
+          </FloatingPreviewCapsule>
+        )}
 
         {tab === 'preview' && !isStreaming ? (
-          <iframe
-            key={`${widgetId}-${reloadNonce}`}
-            srcDoc={inlineSrcDoc}
-            sandbox="allow-scripts"
-            title="Phasor Interactive Preview"
-            style={fillHeight ? undefined : { height: `${height}px` }}
-            className={
-              fillHeight
-                ? 'block min-h-0 w-full flex-1 border-0 bg-white'
-                : 'block w-full border-0 bg-white transition-[height] duration-150'
-            }
-          />
+          <div className={fillHeight ? 'flex min-h-0 flex-1 flex-col' : 'relative'}>
+            <iframe
+              key={`${widgetId}-${reloadNonce}`}
+              srcDoc={inlineSrcDoc}
+              sandbox="allow-scripts"
+              title="Phasor Interactive Preview"
+              style={fillHeight ? undefined : { height: `${manualHeight ?? height}px` }}
+              className={
+                fillHeight
+                  ? 'block min-h-0 w-full flex-1 border-0 bg-white'
+                  : `block w-full border-0 bg-white ${
+                      isDraggingHeight ? 'pointer-events-none' : 'transition-[height] duration-150'
+                    }`
+              }
+            />
+            {!fillHeight && (
+              <PreviewResizeHandle
+                currentHeight={manualHeight ?? height}
+                onResize={(h) => setManualHeight(h)}
+                onReset={() => setManualHeight(null)}
+                onDragStateChange={setIsDraggingHeight}
+                isZh={isZh}
+              />
+            )}
+          </div>
         ) : (
           <div className={fillHeight ? 'flex min-h-0 flex-1 flex-col bg-slate-50/70' : 'bg-slate-50/70'}>
             {tab === 'preview' && isStreaming && (
-              <div className="flex items-center gap-1.5 border-b border-slate-200/70 bg-sky-50/60 px-3 py-1 text-[10.5px] text-sky-700">
-                <Sparkles className="h-3 w-3 animate-pulse" />
+              <div className="flex items-center gap-1.5 border-b border-slate-200/70 bg-slate-50 px-3 py-1.5 pr-28 text-[10.5px] text-slate-500">
+                <Sparkles className="h-3 w-3 animate-pulse text-indigo-500" />
                 <span>{isZh ? '交互组件生成中，完成后自动渲染...' : 'Generating interactive preview...'}</span>
               </div>
             )}
             <pre
               className={`overflow-auto p-3 font-mono text-[12px] leading-relaxed text-slate-800 ${
-                fillHeight ? 'min-h-0 flex-1' : 'max-h-[460px]'
+                fillHeight ? 'min-h-0 flex-1' : 'max-h-[460px] pt-10'
               }`}
             >
               <code>{code}</code>

@@ -485,6 +485,27 @@ export function buildSandboxedWidgetSrcDoc(
   options: { mode?: 'inline' | 'fullscreen' } = {}
 ): string {
   const mode = options.mode ?? 'inline';
+  const porcelainScrollbarStyle = `<style data-phasor-scrollbar>
+  html, body {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.38) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.36);
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(100, 116, 139, 0.56);
+  }
+</style>`;
+
   const inlineResetStyle = `<style data-phasor-inline-reset>
   html, body {
     height: auto !important;
@@ -493,6 +514,10 @@ export function buildSandboxedWidgetSrcDoc(
   }
   html {
     overflow-x: auto;
+  }
+  body > svg, body > img {
+    max-width: 100%;
+    height: auto;
   }
 </style>`;
 
@@ -523,9 +548,9 @@ export function buildSandboxedWidgetSrcDoc(
       if (bottom > maxBottom) maxBottom = bottom;
     }
     if (maxBottom > 0) {
-      return Math.ceil(maxBottom + padBottom);
+      return Math.ceil(maxBottom + padBottom + 10);
     }
-    return Math.ceil(body.offsetHeight || 0);
+    return Math.ceil((body.offsetHeight || 0) + 10);
   }
   function report(){
     rafId = 0;
@@ -568,14 +593,14 @@ export function buildSandboxedWidgetSrcDoc(
   const isFullDoc = /^<!doctype\s+html/i.test(trimmed) || /<html[\s>]/i.test(trimmed);
   if (isFullDoc) {
     let out = trimmed;
-    if (mode === 'inline') {
-      if (/<\/head>/i.test(out)) {
-        out = out.replace(/<\/head>/i, `${inlineResetStyle}</head>`);
-      } else if (/<body[\s>]/i.test(out)) {
-        out = out.replace(/<body([\s>])/i, `${inlineResetStyle}<body$1`);
-      } else {
-        out = `${inlineResetStyle}\n${out}`;
-      }
+    const headInject =
+      mode === 'inline' ? `${porcelainScrollbarStyle}${inlineResetStyle}` : porcelainScrollbarStyle;
+    if (/<\/head>/i.test(out)) {
+      out = out.replace(/<\/head>/i, `${headInject}</head>`);
+    } else if (/<body[\s>]/i.test(out)) {
+      out = out.replace(/<body([\s>])/i, `${headInject}<body$1`);
+    } else {
+      out = `${headInject}\n${out}`;
     }
     if (heightReporter) {
       if (/<\/body>/i.test(out)) {
@@ -612,6 +637,7 @@ export function buildSandboxedWidgetSrcDoc(
   }
   button, input, select, textarea { font: inherit; }
 </style>
+${porcelainScrollbarStyle}
 ${mode === 'inline' ? inlineResetStyle : ''}
 </head>
 <body>

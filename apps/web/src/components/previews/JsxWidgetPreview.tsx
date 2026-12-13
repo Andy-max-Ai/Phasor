@@ -13,7 +13,11 @@ import {
   ZoomOut
 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
-import { PreviewModalPortal } from '../RichMediaBlocks';
+import {
+  FloatingPreviewCapsule,
+  PreviewModalPortal,
+  PreviewResizeHandle
+} from '../RichMediaBlocks';
 
 interface JsxWidgetPreviewProps {
   code: string;
@@ -304,6 +308,8 @@ export function JsxWidgetPreview({
   const [fullscreenDoc, setFullscreenDoc] = useState<string>('');
   const [compileError, setCompileError] = useState<string | null>(null);
   const [height, setHeight] = useState<number>(260);
+  const [manualHeight, setManualHeight] = useState<number | null>(null);
+  const [isDraggingHeight, setIsDraggingHeight] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -330,7 +336,13 @@ export function JsxWidgetPreview({
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<style>${BASE_UTILITY_CSS}</style>
+<style>${BASE_UTILITY_CSS}
+html, body { scrollbar-width: thin; scrollbar-color: rgba(148,163,184,0.38) transparent; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.36); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(100,116,139,0.56); }
+</style>
 </head>
 <body>
 <div id="root"></div>
@@ -358,7 +370,7 @@ ${
     var rect = root.getBoundingClientRect();
     var cs = window.getComputedStyle(document.body);
     var pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
-    var h = Math.ceil(rect.height + pad);
+    var h = Math.ceil(rect.height + pad + 10);
     if (h > 0 && Math.abs(h - lastH) > 2) {
       lastH = h;
       count += 1;
@@ -404,7 +416,7 @@ ${
     const onMsg = (ev: MessageEvent) => {
       const d = ev.data as { type?: string; id?: string; height?: number } | null;
       if (d?.type === 'phasor-widget-height' && d.id === widgetId && typeof d.height === 'number') {
-        const clamped = Math.max(120, Math.min(640, Math.ceil(d.height)));
+        const clamped = Math.max(120, Math.min(680, Math.ceil(d.height)));
         setHeight((prev) => (Math.abs(prev - clamped) > 2 ? clamped : prev));
       }
     };
@@ -433,48 +445,111 @@ ${
         className={
           fillHeight
             ? 'flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white'
-            : 'my-2.5 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs'
+            : 'group/preview relative my-2.5 overflow-hidden rounded-2xl border border-[#E6E9EF] bg-white shadow-[0_2px_10px_-4px_rgba(15,23,42,0.05)]'
         }
       >
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/80 px-3 py-1.5">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold text-sky-700 uppercase">
-              <Sparkles className="h-3 w-3" />
-              {lang.toUpperCase()} {isZh ? '组件预览' : 'React Preview'}
-            </span>
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[10px]">
+        {fillHeight ? (
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 bg-white px-3 py-1.5">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold text-slate-600 uppercase">
+                {lang.toUpperCase()} {isZh ? '组件预览' : 'React Preview'}
+              </span>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => setTab('preview')}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
+                    tab === 'preview' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <Eye className="h-3 w-3" />
+                  <span>{isZh ? '预览' : 'Preview'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('code')}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
+                    tab === 'code' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <Code2 className="h-3 w-3" />
+                  <span>{isZh ? '源码' : 'Code'}</span>
+                </button>
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              {tab === 'preview' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setNonce((n) => n + 1)}
+                    title={isZh ? '重新运行组件' : 'Reload Component'}
+                    className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalViewport('auto');
+                      setModalZoom(1);
+                      setModalTab('preview');
+                      setExpanded(true);
+                    }}
+                    title={isZh ? '放大预览' : 'Expand Preview'}
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                  >
+                    <Maximize2 className="h-3 w-3" />
+                    <span>{isZh ? '放大' : 'Expand'}</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
-                onClick={() => setTab('preview')}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
-                  tab === 'preview' ? 'bg-sky-50 text-sky-700' : 'text-slate-500 hover:text-slate-800'
-                }`}
+                onClick={handleCopy}
+                title={isZh ? '复制源码' : 'Copy Code'}
+                className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
-                <Eye className="h-3 w-3" />
-                <span>{isZh ? '预览' : 'Preview'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab('code')}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
-                  tab === 'code' ? 'bg-slate-100 text-slate-900' : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <Code2 className="h-3 w-3" />
-                <span>{isZh ? '源码' : 'Code'}</span>
+                {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
               </button>
             </div>
           </div>
-          <div className="flex items-center gap-1">
-            {tab === 'preview' && (
+        ) : (
+          <FloatingPreviewCapsule alwaysVisible={tab === 'code' || isStreaming || Boolean(compileError)}>
+            <button
+              type="button"
+              onClick={() => setTab('preview')}
+              title={isZh ? '预览' : 'Preview'}
+              className={`inline-flex items-center rounded-full p-1 transition ${
+                tab === 'preview'
+                  ? 'bg-slate-100 text-slate-900'
+                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Eye className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('code')}
+              title={isZh ? '源码' : 'Code'}
+              className={`inline-flex items-center rounded-full p-1 transition ${
+                tab === 'code'
+                  ? 'bg-slate-100 text-slate-900'
+                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Code2 className="h-3 w-3" />
+            </button>
+            <span className="mx-0.5 h-3 w-px bg-slate-200/90" />
+            {tab === 'preview' && !isStreaming && !compileError && (
               <>
                 <button
                   type="button"
                   onClick={() => setNonce((n) => n + 1)}
                   title={isZh ? '重新运行组件' : 'Reload Component'}
-                  className="rounded-md p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700"
+                  className="inline-flex items-center rounded-full p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
+                  <RefreshCw className="h-3 w-3" />
                 </button>
                 <button
                   type="button"
@@ -485,34 +560,33 @@ ${
                     setExpanded(true);
                   }}
                   title={isZh ? '放大预览' : 'Expand Preview'}
-                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
+                  className="inline-flex items-center rounded-full p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
                 >
                   <Maximize2 className="h-3 w-3" />
-                  <span>{isZh ? '放大' : 'Expand'}</span>
                 </button>
               </>
             )}
             <button
               type="button"
               onClick={handleCopy}
-              title={isZh ? '复制源码' : 'Copy Code'}
-              className="rounded-md p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700"
+              title={copied ? (isZh ? '已复制' : 'Copied') : isZh ? '复制源码' : 'Copy Code'}
+              className="inline-flex items-center rounded-full p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
             >
-              {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
             </button>
-          </div>
-        </div>
+          </FloatingPreviewCapsule>
+        )}
 
         {tab === 'code' ? (
           <pre
             className={`overflow-auto bg-slate-50/40 p-3 font-mono text-[11.5px] leading-5 text-slate-700 ${
-              fillHeight ? 'min-h-0 flex-1' : 'max-h-[420px]'
+              fillHeight ? 'min-h-0 flex-1' : 'max-h-[420px] pt-10'
             }`}
           >
             {code}
           </pre>
         ) : compileError ? (
-          <div className="p-3 text-xs text-rose-700">
+          <div className="p-3 pt-10 text-xs text-rose-700">
             <div className="font-semibold">{isZh ? 'JSX/TSX 编译错误' : 'JSX/TSX Compile Error'}</div>
             <pre className="mt-1 overflow-auto rounded-lg bg-rose-50 p-2 font-mono text-[11px]">
               {compileError}
@@ -523,18 +597,31 @@ ${
             {isZh ? '正在接收组件代码…' : 'Streaming component code…'}
           </div>
         ) : (
-          <iframe
-            key={`${widgetId}-${nonce}`}
-            title="Phasor JSX Component Preview"
-            srcDoc={inlineDoc}
-            sandbox="allow-scripts"
-            style={fillHeight ? undefined : { height: `${height}px` }}
-            className={
-              fillHeight
-                ? 'block min-h-0 w-full flex-1 border-0 bg-white'
-                : 'block w-full border-0 bg-white transition-[height] duration-150'
-            }
-          />
+          <div className={fillHeight ? 'flex min-h-0 flex-1 flex-col' : 'relative'}>
+            <iframe
+              key={`${widgetId}-${nonce}`}
+              title="Phasor JSX Component Preview"
+              srcDoc={inlineDoc}
+              sandbox="allow-scripts"
+              style={fillHeight ? undefined : { height: `${manualHeight ?? height}px` }}
+              className={
+                fillHeight
+                  ? 'block min-h-0 w-full flex-1 border-0 bg-white'
+                  : `block w-full border-0 bg-white ${
+                      isDraggingHeight ? 'pointer-events-none' : 'transition-[height] duration-150'
+                    }`
+              }
+            />
+            {!fillHeight && (
+              <PreviewResizeHandle
+                currentHeight={manualHeight ?? height}
+                onResize={(h) => setManualHeight(h)}
+                onReset={() => setManualHeight(null)}
+                onDragStateChange={setIsDraggingHeight}
+                isZh={isZh}
+              />
+            )}
+          </div>
         )}
       </div>
 

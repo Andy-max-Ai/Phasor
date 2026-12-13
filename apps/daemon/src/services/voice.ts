@@ -18,8 +18,14 @@ const execFileAsync = promisify(execFile);
 
 function findLocalWhisperBinary(customCmd?: string): string | null {
   const explicit = customCmd?.trim();
-  if (explicit && fs.existsSync(explicit)) {
-    return explicit;
+  if (explicit) {
+    try {
+      if (fs.existsSync(explicit) && fs.statSync(explicit).isFile()) {
+        return explicit;
+      }
+    } catch {
+      // Ignore invalid custom path
+    }
   }
   const pathEnv = process.env.PATH ?? '';
   const dirs = pathEnv.split(path.delimiter).filter(Boolean);
@@ -100,7 +106,7 @@ export function applyVoiceHotwords(
     for (const alias of aliases) {
       const rx = new RegExp(escapeRegExp(alias), 'gi');
       if (rx.test(text)) {
-        text = text.replace(rx, canonical);
+        text = text.replace(rx, () => canonical);
         applied.add(canonical);
       }
     }

@@ -151,6 +151,11 @@ export const antigravityAdapter: AgentAdapter = {
   async run(ctx) {
     // Never spawn agy when discovery already knows it is signed out: native print mode
     // would launch an interactive OAuth browser window on every attempt.
+    if (ctx.providerConfig) {
+      throw new Error(
+        `Antigravity CLI uses Google OAuth and does not support third-party provider "${ctx.providerConfig.name}".`
+      );
+    }
     const cachedAgy = getCachedAgents()?.find((a) => a.id === 'antigravity');
     if (cachedAgy?.authStatus === 'unauthenticated' && !ctx.envOverrides.PHASOR_AGY_SLOT_DIR) {
       throw new AntigravityAuthRequiredError();
@@ -274,16 +279,6 @@ export const antigravityAdapter: AgentAdapter = {
                   ? step.thought_delta
                   : '';
 
-            if (thinkDelta && ctx.emitDelta) {
-              streamedThought = true;
-              ctx.emitDelta({
-                channel: 'thought',
-                title: 'Antigravity Thinking',
-                delta: thinkDelta,
-                done: state === 'DONE'
-              });
-            }
-
             if (stepType === 'thinking' || stepType === 'thought') {
               const reasoningDelta = thinkDelta || textDelta;
               if (reasoningDelta && ctx.emitDelta) {
@@ -303,6 +298,14 @@ export const antigravityAdapter: AgentAdapter = {
                 });
                 streamedThought = false;
               }
+            } else if (thinkDelta && ctx.emitDelta) {
+              streamedThought = true;
+              ctx.emitDelta({
+                channel: 'thought',
+                title: 'Antigravity Thinking',
+                delta: thinkDelta,
+                done: state === 'DONE'
+              });
             } else if (stepType === 'agent_response') {
               if (textDelta && ctx.emitDelta) {
                 streamedResponse = true;
@@ -494,8 +497,11 @@ export const antigravityAdapter: AgentAdapter = {
         ctx.onTransportUsed?.('acp');
         await runAcpSession({
           command: 'agy',
-          args: ['acp'],
+          args: buildAntigravityAcpArgs(ctx.cwd, effectiveMode),
           agentLabel: 'Antigravity (ACP Fallback)',
+          resolvedModel: effectiveModel,
+          baseModel,
+          modeIdMap: ANTIGRAVITY_ACP_MODE_MAP,
           ctx
         });
         return;

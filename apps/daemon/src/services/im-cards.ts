@@ -14,6 +14,8 @@ export function formatDecisionLabel(decision: ApprovalDecision): string {
     case 'allow_always':
       return '🛡️ 已始终允许 (Allowed Always)';
     case 'reject':
+    case 'reject_once':
+    case 'reject_always':
       return '❌ 已拒绝执行 (Rejected)';
   }
 }

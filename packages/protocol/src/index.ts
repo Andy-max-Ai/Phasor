@@ -442,7 +442,7 @@ export const ApprovalRequestSchema = z.object({
 export type ApprovalRequest = z.infer<typeof ApprovalRequestSchema>;
 
 export const ResolveApprovalInputSchema = z.object({
-  decision: z.enum(['allow_once', 'allow_always', 'reject']),
+  decision: z.enum(['allow_once', 'allow_always', 'reject', 'reject_once', 'reject_always']),
   optionId: z.string().optional()
 });
 export type ResolveApprovalInput = z.infer<typeof ResolveApprovalInputSchema>;

@@ -82,6 +82,12 @@ const SKILL_TARGET_SPECS: SkillTargetSpec[] = [
     agentId: 'omp',
     label: 'OMP (~/.omp/agent/skills)',
     relPath: ['.omp', 'agent', 'skills', ORCHESTRATION_SKILL_NAME, 'SKILL.md']
+  },
+  {
+    id: 'kimi',
+    agentId: 'kimi',
+    label: 'Kimi (~/.kimi/skills)',
+    relPath: ['.kimi', 'skills', ORCHESTRATION_SKILL_NAME, 'SKILL.md']
   }
 ];
 
@@ -198,7 +204,9 @@ export function inspectOrchestrationStatus(params: {
 
   const targets: AgentSkillTargetStatus[] = SKILL_TARGET_SPECS.map((spec) => {
     const skillFilePath = path.join(home, ...spec.relPath);
-    const parentRoot = path.join(home, spec.relPath[0]);
+    // Parent directory of the skills folder (e.g. ~/.config/opencode, not ~/.config)
+    const skillsRootDir = path.dirname(path.dirname(skillFilePath));
+    const parentRoot = path.dirname(skillsRootDir);
     const detected = Boolean(
       spec.alwaysDetected || availableAgentIds.has(spec.agentId) || fs.existsSync(parentRoot)
     );

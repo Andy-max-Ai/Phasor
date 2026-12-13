@@ -2054,7 +2054,7 @@ export function parseOmpUsageJson(rawJson: string): ParsedOmpUsageResult {
         const win: QuotaWindow = {
           usedPercent: usedPct,
           windowMins,
-          resetsAt: Number.isFinite(parsedResetMs) ? parsedResetMs : null,
+          resetsAt: Number.isFinite(parsedResetMs) ? Math.floor(parsedResetMs / 1000) : null,
           label: labelText,
           unit: 'percent',
           usedValue: typeof lim.amount?.used === 'number' ? lim.amount.used : null,

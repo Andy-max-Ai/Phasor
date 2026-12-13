@@ -245,6 +245,7 @@ export const claudeAdapter: AgentAdapter = {
     }
 
     let sawOutput = false;
+    let emittedAssistantMessage = false;
     let streamedMessage = false;
     let streamedThought = false;
     let turnFinished = false;
@@ -449,6 +450,7 @@ export const claudeAdapter: AgentAdapter = {
                 });
               }
             } else if (block.type === 'text' && block.text) {
+              if (!parentToolUseId) emittedAssistantMessage = true;
               if (!parentToolUseId && streamedMessage) {
                 ctx.emitDelta?.({ channel: 'message', title: 'Claude Response', delta: '', done: true });
                 streamedMessage = false;
@@ -540,7 +542,20 @@ export const claudeAdapter: AgentAdapter = {
               : inferredWindow;
 
           if (usage || lastContextUsedTokens !== null || contextWindowSize !== null) {
-            const inTok = typeof usage?.input_tokens === 'number' ? usage.input_tokens : null;
+            const rawIn = typeof usage?.input_tokens === 'number' ? usage.input_tokens : 0;
+            const cacheCreate =
+              typeof usage?.cache_creation_input_tokens === 'number'
+                ? usage.cache_creation_input_tokens
+                : 0;
+            const cacheRead =
+              typeof usage?.cache_read_input_tokens === 'number'
+                ? usage.cache_read_input_tokens
+                : 0;
+            const hasInTok =
+              typeof usage?.input_tokens === 'number' ||
+              typeof usage?.cache_creation_input_tokens === 'number' ||
+              typeof usage?.cache_read_input_tokens === 'number';
+            const inTok = hasInTok ? rawIn + cacheCreate + cacheRead : null;
             const outTok = typeof usage?.output_tokens === 'number' ? usage.output_tokens : null;
             if (inTok !== null || outTok !== null || lastContextUsedTokens !== null || contextWindowSize !== null) {
               ctx.onUsage?.({
@@ -562,7 +577,8 @@ export const claudeAdapter: AgentAdapter = {
             } else {
               resultErrorMessage = obj.result;
             }
-          } else if (typeof obj.result === 'string' && obj.result.trim() && !sawOutput) {
+          } else if (typeof obj.result === 'string' && obj.result.trim() && !emittedAssistantMessage) {
+            emittedAssistantMessage = true;
             ctx.emit({ type: 'message', title: 'Claude Response', content: obj.result });
           }
           if (!child.stdin.destroyed) {

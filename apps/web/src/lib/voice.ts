@@ -287,18 +287,30 @@ export function useVoiceInput(options: UseVoiceInputOptions): UseVoiceInputState
     }
   }, [onTranscript, reportError, settings.sttLanguage, taskId]);
 
+  const mountedRef = useRef(true);
+  const acquiringRef = useRef(false);
+  const sessionSeqRef = useRef(0);
+
   const startMediaRecorder = useCallback(async () => {
+    if (acquiringRef.current) return;
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       reportError('Microphone capture is not supported in this browser context.');
       return;
     }
 
+    acquiringRef.current = true;
+    const seq = ++sessionSeqRef.current;
     setError(null);
     setInterimText('');
     chunksRef.current = [];
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      acquiringRef.current = false;
+      if (!mountedRef.current || seq !== sessionSeqRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
 
       const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
@@ -408,6 +420,7 @@ export function useVoiceInput(options: UseVoiceInputOptions): UseVoiceInputState
       recorder.start();
       setListening(true);
     } catch (err) {
+      acquiringRef.current = false;
       cleanupAudioMeter();
       reportError(err instanceof Error ? err.message : 'Microphone permission denied.');
     }
@@ -439,7 +452,11 @@ export function useVoiceInput(options: UseVoiceInputOptions): UseVoiceInputState
   }, [listening, start, stop]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      acquiringRef.current = false;
+      sessionSeqRef.current += 1;
       stop();
       cleanupAudioMeter();
     };

@@ -761,7 +761,11 @@ export function WorkspaceFilesPane({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [wordAnchor]);
 
-  // Sync external file opens (e.g. clicking file:// link, #L line ref, or modified file pill in ChatView)
+  const parsedGitFilesRef = useRef(parsedGitFiles);
+  parsedGitFilesRef.current = parsedGitFiles;
+
+  // Sync external file opens (e.g. clicking file:// link, #L line ref, or modified file pill in ChatView).
+  // Intentionally reads parsedGitFiles via ref so background Git diff updates never clobber unsaved user edits.
   useEffect(() => {
     if (!previewFile?.path) return;
     const normalized = previewFile.path.replace(/\\/g, '/');
@@ -778,7 +782,7 @@ export function WorkspaceFilesPane({
     setHighlightRange(previewFile.highlightRange ?? null);
     setActiveHunkCursor(0);
     const hasDiff =
-      Boolean(lookupParsedFileDiff(parsedGitFiles, normalized)) || Boolean(previewFile.stepDiff);
+      Boolean(lookupParsedFileDiff(parsedGitFilesRef.current, normalized)) || Boolean(previewFile.stepDiff);
     const kind = classifyPreviewFileKind(normalized);
     if (isBinaryPreviewKind(kind)) {
       setFileViewMode('preview');
@@ -792,7 +796,7 @@ export function WorkspaceFilesPane({
       setFileViewMode('code');
     }
     setJumpSeq((s) => s + 1);
-  }, [previewFile, expandAncestors, parsedGitFiles]);
+  }, [previewFile, expandAncestors]);
 
   // Auto-open an initial file when task files load
   useEffect(() => {

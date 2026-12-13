@@ -126,7 +126,7 @@ export function createCapacitorMobileBridge(): PhasorMobileNativeBridge {
     async authenticateBiometric(reason: string) {
       const fn = cap?.Plugins?.PhasorBiometric?.authenticate;
       if (!isNative || !fn) {
-        return { authenticated: true, biometryType: 'none' };
+        return { authenticated: false, biometryType: 'none' };
       }
       const res = await fn({ reason });
       return {

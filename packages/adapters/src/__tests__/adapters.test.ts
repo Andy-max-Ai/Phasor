@@ -11,7 +11,8 @@ import {
   getAdapter,
   listAdapters
 } from '../index.js';
-import { unwrapWindowsCandidate } from '../process-helper.js';
+import { normalizeAcpToolKind } from '../acp-registry.js';
+import { isRateLimitText, unwrapWindowsCandidate } from '../process-helper.js';
 import { disposeAcpSessionPool, runAcpSession } from '../transports/acp.js';
 
 describe('@phasor/adapters', () => {
@@ -155,5 +156,16 @@ rl.on('line', (line) => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('avoids false 429 rate-limit triggers on timestamps/ports and classifies todo_write as think', () => {
+    expect(isRateLimitText('2026-12-13T12:00:01.429Z info listening on 127.0.0.1:54291')).toBe(false);
+    expect(isRateLimitText('at src/app.ts:429')).toBe(false);
+    expect(isRateLimitText('HTTP 429 Too Many Requests')).toBe(true);
+    expect(isRateLimitText('status: 429')).toBe(true);
+
+    expect(normalizeAcpToolKind(null, 'todo_write')).toBe('think');
+    expect(normalizeAcpToolKind(null, 'show_diff')).toBe('other');
+    expect(normalizeAcpToolKind(null, 'bash')).toBe('execute');
   });
 });

@@ -621,6 +621,7 @@ export function HtmlWidgetPreviewBlock({
               <button
                 type="button"
                 onClick={() => {
+                  userToggledTabRef.current = true;
                   setTab('preview');
                 }}
                 className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
@@ -633,6 +634,7 @@ export function HtmlWidgetPreviewBlock({
               <button
                 type="button"
                 onClick={() => {
+                  userToggledTabRef.current = true;
                   setTab('code');
                 }}
                 className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${

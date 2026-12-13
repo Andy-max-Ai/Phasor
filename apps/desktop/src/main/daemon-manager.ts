@@ -58,14 +58,15 @@ async function shutdownStaleDaemonIfIdle(url: string, health: HealthInfo, daemon
   } catch {
     // Ignore shutdown socket close
   }
-  const deadline = Date.now() + 800;
+  const deadline = Date.now() + 4000;
   while (Date.now() < deadline) {
     if (!(await probeHealth(url))) {
       return true;
     }
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 120));
   }
-  return false;
+  // Once /api/daemon/shutdown was requested, never reuse the dying daemon
+  return true;
 }
 
 function readLockFile(): DaemonInfo | null {

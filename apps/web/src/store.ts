@@ -115,6 +115,8 @@ export interface DanmakuItem {
 
 const DEFAULT_SETTINGS: PhasorSettings = createDefaultSettings();
 
+let sharedChimeAudioCtx: AudioContext | null = null;
+
 export function playPhasorChime(
   preset: ChimePreset = 'crystal',
   kind: DanmakuItem['kind'] = 'info'
@@ -125,7 +127,13 @@ export function playPhasorChime(
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    if (!sharedChimeAudioCtx || sharedChimeAudioCtx.state === 'closed') {
+      sharedChimeAudioCtx = new AudioCtx();
+    }
+    const ctx = sharedChimeAudioCtx;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
     const t0 = ctx.currentTime;
 
     const scheduleNote = (freq: number, start: number, dur: number, peak: number, type: OscillatorType = 'sine') => {
@@ -331,7 +339,8 @@ function loadPersistedCanvasBoards(fallbackItems: CanvasWindowLayout[]): Persist
           name: b.name || 'Workspace',
           items: Array.isArray(b.items) ? b.items : [],
           widgets: Array.isArray(b.widgets) ? b.widgets : [],
-          pipelines: Array.isArray(b.pipelines) ? b.pipelines : []
+          pipelines: Array.isArray(b.pipelines) ? b.pipelines : [],
+          viewport: b.viewport ?? null
         }));
         const activeBoardId =
           parsed.activeBoardId && boards.some((b) => b.id === parsed.activeBoardId)
@@ -1496,14 +1505,27 @@ export const usePhasorStore = create<PhasorUiState>((set, get) => ({
       });
     } else if (evt.event === 'task.deleted') {
       const id = evt.payload.id;
+      const wasSelected = get().selectedTaskId === id;
+      let nextSelectedId: string | null = null;
       set((state) => {
         const tasks = state.tasks.filter((t) => t.id !== id);
         const selectedTaskId =
           state.selectedTaskId === id ? (tasks[0]?.id ?? null) : state.selectedTaskId;
+        nextSelectedId = selectedTaskId;
         const canvasItems = state.canvasItems.filter((item) => item.taskId !== id);
         const canvasBroadcastTaskIds = state.canvasBroadcastTaskIds.filter((tid) => tid !== id);
         const nextHydrated = { ...state.hydratedTaskIds };
         delete nextHydrated[id];
+        const nextRuns = { ...state.runsByTask };
+        delete nextRuns[id];
+        const nextNodes = { ...state.nodesByTask };
+        delete nextNodes[id];
+        const nextArtifacts = { ...state.artifactsByTask };
+        delete nextArtifacts[id];
+        const nextDiff = { ...state.diffByTask };
+        delete nextDiff[id];
+        const nextFiles = { ...state.filesByTask };
+        delete nextFiles[id];
         savePersistedCanvasState({
           items: canvasItems,
           initialized: state.canvasInitialized,
@@ -1513,6 +1535,12 @@ export const usePhasorStore = create<PhasorUiState>((set, get) => ({
         return {
           tasks,
           selectedTaskId,
+          previewFile: wasSelected ? null : state.previewFile,
+          runsByTask: nextRuns,
+          nodesByTask: nextNodes,
+          artifactsByTask: nextArtifacts,
+          diffByTask: nextDiff,
+          filesByTask: nextFiles,
           canvasItems,
           canvasBroadcastTaskIds,
           hydratedTaskIds: nextHydrated,
@@ -1522,6 +1550,9 @@ export const usePhasorStore = create<PhasorUiState>((set, get) => ({
               : state.canvasLayoutVersion
         };
       });
+      if (wasSelected && nextSelectedId) {
+        void get().selectTask(nextSelectedId);
+      }
     } else if (evt.event === 'run.updated') {
       const run = evt.payload;
       set((state) => {

@@ -105,6 +105,7 @@ export function Sidebar() {
     stopRun,
     setShowTerminal,
     setShowCreateModal,
+    requestDeleteTask,
     toggleBot,
     generateBotBriefing,
     runBotPatrol,
@@ -116,6 +117,7 @@ export function Sidebar() {
   const [query, setQuery] = useState('');
   const [taskStatusFilter, setTaskStatusFilter] = useState<TaskFilterStatus>('all');
   const [showArchived, setShowArchived] = useState(false);
+  const [showArchivedSessions, setShowArchivedSessions] = useState(false);
   const [sessionScope, setSessionScope] = useState<'sessions' | 'all'>('sessions');
   const [sessionRepo, setSessionRepo] = useState('');
   const [creatingSession, setCreatingSession] = useState(false);
@@ -146,8 +148,10 @@ export function Sidebar() {
 
   const onCanvasIds = new Set(canvasItems.map((item) => item.taskId));
   const standaloneSessions = tasks.filter((item) => !item.archived && item.kind === 'session');
+  const archivedSessionItemsAll = tasks.filter((item) => item.archived && item.kind === 'session');
   const taskItems = tasks.filter((item) => (item.kind ?? 'task') === 'task');
-  const archivedTaskCount = taskItems.filter((item) => item.archived).length;
+  const archivedTaskItems = taskItems.filter((item) => item.archived);
+  const archivedTaskCount = archivedTaskItems.length;
   const activeTaskCount = taskItems.length - archivedTaskCount;
   const alertCount = botState.status.activeAlertsCount;
 
@@ -158,6 +162,23 @@ export function Sidebar() {
     effectiveSessionScope === 'sessions'
       ? standaloneSessions
       : tasks.filter((item) => !item.archived);
+
+  const archivedSessionSourceList =
+    effectiveSessionScope === 'sessions'
+      ? archivedSessionItemsAll
+      : tasks.filter((item) => item.archived);
+
+  useEffect(() => {
+    if (showArchived && archivedTaskCount === 0) {
+      setShowArchived(false);
+    }
+  }, [showArchived, archivedTaskCount]);
+
+  useEffect(() => {
+    if (showArchivedSessions && archivedSessionSourceList.length === 0) {
+      setShowArchivedSessions(false);
+    }
+  }, [showArchivedSessions, archivedSessionSourceList.length]);
 
   const filteredSessions = sessionSourceList
     .filter((item) => {
@@ -171,9 +192,29 @@ export function Sidebar() {
     })
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
 
+  const filteredArchivedSessions = archivedSessionSourceList.filter((item) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      item.title.toLowerCase().includes(q) ||
+      item.activeAgentId.toLowerCase().includes(q) ||
+      item.description.toLowerCase().includes(q)
+    );
+  });
+
+  const filteredArchivedTasks = archivedTaskItems.filter((task) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      task.title.toLowerCase().includes(q) ||
+      task.branchName.toLowerCase().includes(q) ||
+      task.activeAgentId.toLowerCase().includes(q)
+    );
+  });
+
   const filteredTasks = taskItems
     .filter((task) => {
-      if (!showArchived && task.archived) return false;
+      if (task.archived) return false;
       if (taskStatusFilter !== 'all') {
         if (taskStatusFilter === 'todo') {
           if (task.status !== 'todo' && task.status !== 'planning') return false;
@@ -191,9 +232,14 @@ export function Sidebar() {
     })
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
 
-  const handleDelete = async (e: React.MouseEvent, id: string) => {
+  const handleDelete = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    await api.deleteTask(id);
+    requestDeleteTask(id);
+  };
+
+  const handleRestoreAll = async (items: Task[]) => {
+    if (items.length === 0) return;
+    await Promise.all(items.map((item) => api.updateTask(item.id, { archived: false })));
   };
 
   const handleNewSession = async () => {
@@ -679,7 +725,97 @@ export function Sidebar() {
           </div>
 
           <div className="flex-1 space-y-0.5 overflow-y-auto px-2 py-2">
-            {filteredSessions.length === 0 ? (
+            {showArchivedSessions ? (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-1.5 rounded-lg bg-slate-200/55 px-2.5 py-1.5 text-[11px]">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                    <Archive className="h-3.5 w-3.5 text-amber-600" />
+                    <span>
+                      {t.sidebar.archivedViewTitle} ({filteredArchivedSessions.length})
+                    </span>
+                  </span>
+                  {filteredArchivedSessions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRestoreAll(filteredArchivedSessions)}
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 transition hover:bg-emerald-50"
+                    >
+                      <ArchiveRestore className="h-3 w-3" />
+                      <span>{t.sidebar.restoreAllArchived}</span>
+                    </button>
+                  )}
+                </div>
+
+                {filteredArchivedSessions.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-200/80 bg-slate-50/40 p-5 text-center text-xs text-slate-500">
+                    {t.sidebar.emptyArchived}
+                  </div>
+                ) : (
+                  filteredArchivedSessions.map((item) => {
+                    const selected = item.id === selectedTaskId && viewMode === 'chat';
+                    return (
+                      <div
+                        key={item.id}
+                        onClick={() => {
+                          void selectTask(item.id);
+                          setViewMode('chat');
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setContextMenu({
+                            x: e.clientX,
+                            y: e.clientY,
+                            data: { kind: 'task', task: item }
+                          });
+                        }}
+                        className={`group flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-2 transition ${
+                          selected
+                            ? 'border-sky-300/90 bg-white shadow-2xs'
+                            : 'border-transparent bg-white/60 hover:border-slate-200/80 hover:bg-white'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-100/90 opacity-75">
+                            <AgentBrandIcon agentId={item.activeAgentId} size={14} />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="truncate text-[13px] font-medium text-slate-700">
+                              {item.title}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              {formatShortTime(item.updatedAt)}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void api.updateTask(item.id, { archived: false });
+                            }}
+                            title={t.sidebar.restoreTask}
+                            className="inline-flex items-center gap-1 rounded-md border border-emerald-200/90 bg-emerald-50/90 px-2 py-0.5 text-[10.5px] font-medium text-emerald-700 transition hover:bg-emerald-100"
+                          >
+                            <ArchiveRestore className="h-3 w-3" />
+                            <span>{t.sidebar.restoreTask}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => handleDelete(e, item.id)}
+                            title={t.sidebar.deletePermanently}
+                            className="rounded p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-500"
+                          >
+                            <Trash2 strokeWidth={1.75} className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            ) : filteredSessions.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200/80 bg-slate-50/40 p-5 text-center text-xs text-slate-500">
                 <p className="font-medium text-slate-700">{t.sidebar.emptySessions}</p>
                 <p className="mt-1 text-[11px] text-slate-400">{t.sidebar.emptySessionsHint}</p>
@@ -800,7 +936,7 @@ export function Sidebar() {
                           )}
                           <button
                             type="button"
-                            onClick={(e) => void handleDelete(e, item.id)}
+                            onClick={(e) => handleDelete(e, item.id)}
                             title={t.sidebar.deleteTask}
                             className="rounded p-0.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-500"
                           >
@@ -815,6 +951,40 @@ export function Sidebar() {
               })
             )}
           </div>
+
+          {(archivedSessionSourceList.length > 0 || showArchivedSessions) && (
+            <div className="border-t border-slate-200/70 px-3 py-2">
+              <button
+                type="button"
+                onClick={() => setShowArchivedSessions((v) => !v)}
+                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[11.5px] font-medium transition ${
+                  showArchivedSessions
+                    ? 'bg-sky-50 text-sky-700 ring-1 ring-sky-200/80'
+                    : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  {showArchivedSessions ? (
+                    <ArchiveRestore className="h-3.5 w-3.5 text-sky-600" />
+                  ) : (
+                    <Archive className="h-3.5 w-3.5 text-slate-500" />
+                  )}
+                  <span>
+                    {showArchivedSessions ? t.sidebar.hideArchived : t.sidebar.showArchived}
+                  </span>
+                </span>
+                <span
+                  className={`rounded-full px-1.5 py-0 text-[10px] font-semibold ${
+                    showArchivedSessions
+                      ? 'bg-sky-100 text-sky-700'
+                      : 'bg-slate-200/80 text-slate-600'
+                  }`}
+                >
+                  {archivedSessionSourceList.length}
+                </span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -885,7 +1055,103 @@ export function Sidebar() {
           </div>
 
           <div className="flex-1 space-y-2 overflow-y-auto px-2 py-2.5">
-            {filteredTasks.length === 0 ? (
+            {showArchived ? (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-1.5 rounded-lg bg-slate-200/55 px-2.5 py-1.5 text-[11px]">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                    <Archive className="h-3.5 w-3.5 text-amber-600" />
+                    <span>
+                      {t.sidebar.archivedViewTitle} ({filteredArchivedTasks.length})
+                    </span>
+                  </span>
+                  {filteredArchivedTasks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRestoreAll(filteredArchivedTasks)}
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 transition hover:bg-emerald-50"
+                    >
+                      <ArchiveRestore className="h-3 w-3" />
+                      <span>{t.sidebar.restoreAllArchived}</span>
+                    </button>
+                  )}
+                </div>
+
+                {filteredArchivedTasks.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-200/80 bg-slate-50/40 p-5 text-center text-xs text-slate-500">
+                    {t.sidebar.emptyArchived}
+                  </div>
+                ) : (
+                  filteredArchivedTasks.map((task) => {
+                    const selected = task.id === selectedTaskId;
+                    return (
+                      <div
+                        key={task.id}
+                        onClick={() => {
+                          void selectTask(task.id);
+                          if (viewMode === 'canvas') {
+                            addTaskToCanvas(task.id, undefined, true);
+                          }
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setContextMenu({
+                            x: e.clientX,
+                            y: e.clientY,
+                            data: { kind: 'task', task }
+                          });
+                        }}
+                        title={`${task.title}${task.branchName ? ` · ${task.branchName}` : ''}`}
+                        className={`group flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-2 transition ${
+                          selected
+                            ? 'border-sky-300/90 bg-white shadow-2xs'
+                            : 'border-transparent bg-white/60 hover:border-slate-200/80 hover:bg-white'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-100/90 opacity-75">
+                            <AgentBrandIcon agentId={task.activeAgentId} size={14} />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="truncate text-[13px] font-medium text-slate-700">
+                              {task.title}
+                            </div>
+                            <div className="flex items-center gap-1.5 truncate text-[10px] text-slate-400">
+                              {task.branchName && (
+                                <span className="truncate font-mono">{task.branchName}</span>
+                              )}
+                              <span className="shrink-0">{formatShortTime(task.updatedAt)}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void api.updateTask(task.id, { archived: false });
+                            }}
+                            title={t.sidebar.restoreTask}
+                            className="inline-flex items-center gap-1 rounded-md border border-emerald-200/90 bg-emerald-50/90 px-2 py-0.5 text-[10.5px] font-medium text-emerald-700 transition hover:bg-emerald-100"
+                          >
+                            <ArchiveRestore className="h-3 w-3" />
+                            <span>{t.sidebar.restoreTask}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => handleDelete(e, task.id)}
+                            title={t.sidebar.deletePermanently}
+                            className="rounded p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-500"
+                          >
+                            <Trash2 strokeWidth={1.75} className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            ) : filteredTasks.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200/80 bg-slate-50/40 p-5 text-center text-xs text-slate-500">
                 {taskItems.length === 0 ? (
                   <>
@@ -1167,7 +1433,8 @@ export function Sidebar() {
                               </button>
                             )}
                             <button
-                              onClick={(e) => void handleDelete(e, task.id)}
+                              type="button"
+                              onClick={(e) => handleDelete(e, task.id)}
                               title={t.sidebar.deleteTask}
                               className="rounded p-0.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-500"
                             >
@@ -1278,18 +1545,32 @@ export function Sidebar() {
             })()}
           </div>
 
-          {archivedTaskCount > 0 && (
+          {(archivedTaskCount > 0 || showArchived) && (
             <div className="border-t border-slate-200/70 px-3 py-2">
               <button
                 type="button"
                 onClick={() => setShowArchived((v) => !v)}
-                className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-[11px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[11.5px] font-medium transition ${
+                  showArchived
+                    ? 'bg-sky-50 text-sky-700 ring-1 ring-sky-200/80'
+                    : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
+                }`}
               >
                 <span className="inline-flex items-center gap-1.5">
-                  <Archive className="h-3 w-3" />
-                  {showArchived ? t.sidebar.hideArchived : t.sidebar.showArchived}
+                  {showArchived ? (
+                    <ArchiveRestore className="h-3.5 w-3.5 text-sky-600" />
+                  ) : (
+                    <Archive className="h-3.5 w-3.5 text-slate-500" />
+                  )}
+                  <span>{showArchived ? t.sidebar.hideArchived : t.sidebar.showArchived}</span>
                 </span>
-                <span className="rounded-full bg-slate-200/80 px-1.5 py-0 text-[10px] font-semibold text-slate-600">
+                <span
+                  className={`rounded-full px-1.5 py-0 text-[10px] font-semibold ${
+                    showArchived
+                      ? 'bg-sky-100 text-sky-700'
+                      : 'bg-slate-200/80 text-slate-600'
+                  }`}
+                >
                   {archivedTaskCount}
                 </span>
               </button>
@@ -1631,7 +1912,7 @@ export function Sidebar() {
               label: isZh ? '删除' : 'Delete',
               icon: <Trash2 className="h-3.5 w-3.5" />,
               danger: true,
-              onSelect: () => void api.deleteTask(target.id)
+              onSelect: () => requestDeleteTask(target.id)
             }
           ];
           return items;

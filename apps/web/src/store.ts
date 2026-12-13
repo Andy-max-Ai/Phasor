@@ -462,6 +462,7 @@ interface PhasorUiState {
   showQuotaModal: boolean;
   showCreateModal: boolean;
   createModalDefaultRepo: string | null;
+  pendingDeleteTaskId: string | null;
   showSettingsModal: boolean;
   settingsTab: SettingsTab;
   installJobs: Record<string, AgentInstallJob>;
@@ -524,6 +525,8 @@ interface PhasorUiState {
   openTaskReviewInInspector: (taskId: string) => Promise<void>;
   setShowQuotaModal: (open: boolean) => void;
   setShowCreateModal: (open: boolean, defaultRepoPath?: string | null) => void;
+  requestDeleteTask: (taskId: string) => void;
+  closeDeleteTaskDialog: () => void;
   openSettings: (tab?: SettingsTab) => void;
   closeSettings: () => void;
   openAuthModal: (opts: Omit<AgentAuthModalState, 'open'>) => void;
@@ -772,6 +775,7 @@ export const usePhasorStore = create<PhasorUiState>((set, get) => ({
   showQuotaModal: false,
   showCreateModal: false,
   createModalDefaultRepo: null,
+  pendingDeleteTaskId: null,
   showSettingsModal: false,
   settingsTab: 'agents',
   installJobs: {},
@@ -1032,6 +1036,8 @@ export const usePhasorStore = create<PhasorUiState>((set, get) => ({
       showCreateModal,
       createModalDefaultRepo: showCreateModal ? (defaultRepoPath ?? null) : null
     }),
+  requestDeleteTask: (taskId) => set({ pendingDeleteTaskId: taskId }),
+  closeDeleteTaskDialog: () => set({ pendingDeleteTaskId: null }),
   openSettings: (tab) =>
     set((state) => ({
       showSettingsModal: true,

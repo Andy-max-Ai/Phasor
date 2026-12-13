@@ -66,6 +66,9 @@ const TerminalDrawer = lazy(() =>
 const CreateTaskModal = lazy(() =>
   import('./components/CreateTaskModal').then((m) => ({ default: m.CreateTaskModal }))
 );
+const TaskDeleteModal = lazy(() =>
+  import('./components/TaskDeleteModal').then((m) => ({ default: m.TaskDeleteModal }))
+);
 const QuotaModal = lazy(() =>
   import('./components/QuotaModal').then((m) => ({ default: m.QuotaModal }))
 );
@@ -915,6 +918,9 @@ export function App() {
           <CreateTaskModal />
         </Suspense>
       )}
+      <Suspense fallback={null}>
+        <TaskDeleteModal />
+      </Suspense>
       {showQuotaModal && (
         <Suspense fallback={null}>
           <QuotaModal />

@@ -23,7 +23,7 @@ import {
   X
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n';
 import { appleSpring, modalBackdropVariants, modalPanelVariants } from '../../lib/motion';
 import { type SettingsTab, usePhasorStore } from '../../store';
@@ -58,9 +58,26 @@ interface NavItem {
 }
 
 export function SettingsModal() {
-  const { showSettingsModal, closeSettings, settingsTab, openSettings } = usePhasorStore();
+  const { showSettingsModal, closeSettings, settingsTab, openSettings, authModalState } =
+    usePhasorStore();
   const { t } = useI18n();
   const [query, setQuery] = useState('');
+  const contentScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    contentScrollRef.current?.scrollTo({ top: 0 });
+  }, [settingsTab]);
+
+  useEffect(() => {
+    if (!showSettingsModal || authModalState?.open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeSettings();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showSettingsModal, authModalState?.open, closeSettings]);
 
   const groups: Array<{ title: string; items: NavItem[] }> = [
     {
@@ -108,6 +125,16 @@ export function SettingsModal() {
   ];
 
   const q = query.trim().toLowerCase();
+  const activeMeta = (() => {
+    for (const group of groups) {
+      const found = group.items.find((item) => item.id === settingsTab);
+      if (found) {
+        return { groupTitle: group.title, item: found };
+      }
+    }
+    return { groupTitle: groups[0].title, item: groups[0].items[0] };
+  })();
+  const ActiveTabIcon = activeMeta.item.icon;
 
   return (
     <AnimatePresence>
@@ -118,6 +145,7 @@ export function SettingsModal() {
           initial="hidden"
           animate="visible"
           exit="exit"
+          onClick={closeSettings}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/24 p-3 backdrop-blur-md sm:p-6"
         >
           <motion.div
@@ -126,123 +154,143 @@ export function SettingsModal() {
             initial="hidden"
             animate="visible"
             exit="exit"
-            className="apple-glass-panel flex h-[88vh] w-full max-w-6xl overflow-hidden rounded-2xl !bg-[#F7F8FA]/92"
+            onClick={(e) => e.stopPropagation()}
+            className="apple-glass-panel flex h-[88vh] w-full max-w-6xl overflow-hidden rounded-2xl border border-slate-200/90 !bg-[#F7F8FA]"
           >
         {/* Left Navigation Sidebar */}
-        <aside className="flex w-64 shrink-0 flex-col border-r border-slate-200/80 bg-white/95 p-3.5">
-          <div className="mb-3 flex items-center justify-between px-1">
-            <span className="text-sm font-bold text-slate-900">{t.settings.title}</span>
-            <button
-              type="button"
-              onClick={closeSettings}
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            >
-              <X className="h-4 w-4" />
-            </button>
+        <aside className="flex w-64 shrink-0 flex-col border-r border-slate-200/80 bg-white">
+          <div className="flex h-[52px] shrink-0 items-center gap-2 border-b border-slate-200/75 px-4">
+            <Settings2 className="h-4 w-4 shrink-0 text-slate-600" />
+            <span className="text-sm font-bold tracking-tight text-slate-900">
+              {t.settings.title}
+            </span>
           </div>
 
-          <div className="relative mb-3">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t.settings.searchPlaceholder}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-2.5 pl-8 text-xs text-slate-800 outline-none focus:border-sky-400 focus:bg-white"
-            />
-          </div>
+          <div className="flex flex-1 flex-col overflow-hidden p-3">
+            <div className="relative mb-3 shrink-0">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t.settings.searchPlaceholder}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-2.5 pl-8 text-xs text-slate-800 outline-none transition focus:border-sky-400 focus:bg-white"
+              />
+            </div>
 
-          <div className="flex-1 space-y-4 overflow-y-auto pr-1 text-xs">
-            {groups.map((group) => {
-              const filtered = group.items.filter((item) => {
-                if (!q) return true;
+            <div className="flex-1 space-y-4 overflow-y-auto pr-1 text-xs">
+              {groups.map((group) => {
+                const filtered = group.items.filter((item) => {
+                  if (!q) return true;
+                  return (
+                    t.settings.tabs[item.id].toLowerCase().includes(q) ||
+                    group.title.toLowerCase().includes(q)
+                  );
+                });
+                if (filtered.length === 0) return null;
+
                 return (
-                  t.settings.tabs[item.id].toLowerCase().includes(q) ||
-                  group.title.toLowerCase().includes(q)
-                );
-              });
-              if (filtered.length === 0) return null;
-
-              return (
-                <div key={group.title}>
-                  <div className="mb-1 px-2 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                    {group.title}
-                  </div>
-                  <div className="space-y-0.5">
-                    {filtered.map((item) => {
-                      const Icon = item.icon;
-                      const active = settingsTab === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => openSettings(item.id)}
-                          className={`relative flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left font-medium transition-colors ${
-                            active
-                              ? 'text-sky-900'
-                              : 'text-slate-600 hover:bg-slate-100/70 hover:text-slate-900'
-                          }`}
-                        >
-                          {active && (
-                            <motion.span
-                              layoutId="settings-nav-active-pill"
-                              transition={appleSpring}
-                              className="pointer-events-none absolute inset-0 rounded-xl bg-sky-50/95 ring-[0.5px] ring-sky-200/80"
-                            />
-                          )}
-                          <span className="relative z-10 flex min-w-0 items-center gap-2">
-                            <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-sky-600' : 'text-slate-400'}`} />
-                            <span className="truncate">{t.settings.tabs[item.id]}</span>
-                          </span>
-                          {!item.ready && (
-                            <span className="relative z-10 shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] text-slate-400">
-                              {t.settings.comingSoon}
+                  <div key={group.title}>
+                    <div className="mb-1 px-2 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                      {group.title}
+                    </div>
+                    <div className="space-y-0.5">
+                      {filtered.map((item) => {
+                        const Icon = item.icon;
+                        const active = settingsTab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => openSettings(item.id)}
+                            className={`relative flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left font-medium transition-colors ${
+                              active
+                                ? 'text-sky-900'
+                                : 'text-slate-600 hover:bg-slate-100/70 hover:text-slate-900'
+                            }`}
+                          >
+                            {active && (
+                              <motion.span
+                                layoutId="settings-nav-active-pill"
+                                transition={appleSpring}
+                                className="pointer-events-none absolute inset-0 rounded-xl bg-sky-50/95 ring-[0.5px] ring-sky-200/80"
+                              />
+                            )}
+                            <span className="relative z-10 flex min-w-0 items-center gap-2">
+                              <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-sky-600' : 'text-slate-400'}`} />
+                              <span className="truncate">{t.settings.tabs[item.id]}</span>
                             </span>
-                          )}
-                        </button>
-                      );
-                    })}
+                            {!item.ready && (
+                              <span className="relative z-10 shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] text-slate-400">
+                                {t.settings.comingSoon}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         </aside>
 
-        {/* Right Content Area */}
-        <div className="flex-1 overflow-y-auto p-6">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={settingsTab}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-              className="mx-auto max-w-4xl"
+        {/* Right Content Column with Aligned Sticky Header */}
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#F7F8FA]">
+          <header className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-slate-200/75 bg-white/90 px-6 backdrop-blur-md">
+            <div className="flex min-w-0 items-center gap-2 text-xs">
+              <span className="shrink-0 font-medium text-slate-400">{activeMeta.groupTitle}</span>
+              <span className="text-slate-300">/</span>
+              <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-slate-900">
+                <ActiveTabIcon className="h-3.5 w-3.5 shrink-0 text-sky-600" />
+                <span className="truncate">{t.settings.tabs[settingsTab]}</span>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={closeSettings}
+              aria-label="Close"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
             >
-              {settingsTab === 'bot' && <PersonalBotTab />}
-              {settingsTab === 'agents' && <AgentEnginesTab />}
-              {settingsTab === 'accounts' && <AccountsPoolTab />}
-              {settingsTab === 'providers' && <ProvidersHubTab />}
-              {settingsTab === 'quotas' && <QuotasDisplayTab />}
-              {settingsTab === 'usage' && <UsageAnalyticsTab />}
-              {settingsTab === 'notifications' && <NotificationsDanmakuTab />}
-              {settingsTab === 'voice' && <VoiceTab />}
-              {settingsTab === 'plugins' && <PluginsHubTab />}
-              {settingsTab === 'specialists' && <SpecialistsTab />}
-              {settingsTab === 'proxy' && <NetworkProxyTab />}
-              {settingsTab === 'permissions' && <PermissionsTab />}
-              {settingsTab === 'git' && <GitWorktreeTab />}
-              {settingsTab === 'projects' && <ProjectsSnippetsTab />}
-              {settingsTab === 'skills' && <SkillsRegistryTab />}
-              {settingsTab === 'orchestration' && <OrchestrationTab />}
-              {settingsTab === 'deviceControl' && <DeviceControlTab />}
-              {settingsTab === 'webSearch' && <WebSearchTab />}
-              {settingsTab === 'mcp' && <McpServersTab />}
-              {settingsTab === 'channels' && <ChannelsMobileTab />}
-              {settingsTab === 'remote' && <RemoteHostsTab />}
-              {settingsTab === 'general' && <GeneralSystemTab />}
-            </motion.div>
-          </AnimatePresence>
+              <X className="h-4 w-4" />
+            </button>
+          </header>
+
+          <div ref={contentScrollRef} className="flex-1 overflow-y-auto px-6 py-5">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={settingsTab}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                className="mx-auto max-w-4xl pb-4"
+              >
+                {settingsTab === 'bot' && <PersonalBotTab />}
+                {settingsTab === 'agents' && <AgentEnginesTab />}
+                {settingsTab === 'accounts' && <AccountsPoolTab />}
+                {settingsTab === 'providers' && <ProvidersHubTab />}
+                {settingsTab === 'quotas' && <QuotasDisplayTab />}
+                {settingsTab === 'usage' && <UsageAnalyticsTab />}
+                {settingsTab === 'notifications' && <NotificationsDanmakuTab />}
+                {settingsTab === 'voice' && <VoiceTab />}
+                {settingsTab === 'plugins' && <PluginsHubTab />}
+                {settingsTab === 'specialists' && <SpecialistsTab />}
+                {settingsTab === 'proxy' && <NetworkProxyTab />}
+                {settingsTab === 'permissions' && <PermissionsTab />}
+                {settingsTab === 'git' && <GitWorktreeTab />}
+                {settingsTab === 'projects' && <ProjectsSnippetsTab />}
+                {settingsTab === 'skills' && <SkillsRegistryTab />}
+                {settingsTab === 'orchestration' && <OrchestrationTab />}
+                {settingsTab === 'deviceControl' && <DeviceControlTab />}
+                {settingsTab === 'webSearch' && <WebSearchTab />}
+                {settingsTab === 'mcp' && <McpServersTab />}
+                {settingsTab === 'channels' && <ChannelsMobileTab />}
+                {settingsTab === 'remote' && <RemoteHostsTab />}
+                {settingsTab === 'general' && <GeneralSystemTab />}
+              </motion.div>
+            </AnimatePresence>
+          </div>
         </div>
           </motion.div>
           <AgentAuthModal />

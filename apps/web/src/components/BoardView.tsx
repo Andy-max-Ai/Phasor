@@ -1065,6 +1065,7 @@ export function BoardView() {
     setViewMode,
     addTaskToCanvas,
     setShowCreateModal,
+    requestDeleteTask,
     saveSettings,
     openTaskReviewInInspector
   } = usePhasorStore();
@@ -2087,11 +2088,7 @@ export function BoardView() {
               label: isZh ? '删除任务' : 'Delete Task',
               icon: <Trash2 className="h-3.5 w-3.5" />,
               danger: true,
-              onSelect: () => {
-                if (window.confirm(isZh ? `确定删除任务 "${card.title}"？` : `Delete task "${card.title}"?`)) {
-                  void api.deleteTask(card.id);
-                }
-              }
+              onSelect: () => requestDeleteTask(card.id)
             }
           ];
         })()}

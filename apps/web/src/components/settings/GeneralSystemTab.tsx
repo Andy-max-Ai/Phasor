@@ -624,22 +624,22 @@ export function GeneralSystemTab() {
               <div className="mb-1.5 text-[11px] font-semibold text-slate-700">
                 {t.settings.generalTab.logsTitle} ({diag.logs.length})
               </div>
-              <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-slate-950 p-3 font-mono text-[10px] leading-relaxed text-slate-200">
+              <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200/85 bg-slate-50/90 p-3 font-mono text-[10.5px] leading-relaxed text-slate-700">
                 {diag.logs.map((entry) => (
                   <div key={entry.id} className="flex gap-2">
-                    <span className="shrink-0 text-slate-500">{entry.timestamp.slice(11, 19)}</span>
+                    <span className="shrink-0 text-slate-400">{entry.timestamp.slice(11, 19)}</span>
                     <span
                       className={`shrink-0 uppercase ${
                         entry.level === 'error'
-                          ? 'text-rose-400'
+                          ? 'font-semibold text-rose-600'
                           : entry.level === 'warn'
-                            ? 'text-amber-400'
-                            : 'text-sky-400'
+                            ? 'font-semibold text-amber-600'
+                            : 'text-sky-600'
                       }`}
                     >
                       [{entry.scope}]
                     </span>
-                    <span className="break-all text-slate-100">{entry.message}</span>
+                    <span className="break-all text-slate-700">{entry.message}</span>
                   </div>
                 ))}
               </div>

@@ -612,7 +612,13 @@ export const MESSAGES = {
       subtopicsUnit: '个子主题',
       sharedWorkspace: '共享工作区',
       isolatedWorktree: '独立分支',
-      workerFilesChanged: '个文件改动'
+      workerFilesChanged: '个文件改动',
+      subtopicsRunningParallel: '并行执行中',
+      subtopicsAllDone: '已全部完成',
+      subtopicsProgress: '{running} 运行中 / 共 {total} 个子主题',
+      subtopicExecuting: '正在子主题中执行…',
+      subtopicReportTitle: '协作回报',
+      subtopicDoneShort: '完成'
     },
     trace: {
       stepsUnit: '步',
@@ -1938,7 +1944,13 @@ export const MESSAGES = {
       subtopicsUnit: 'sub-topics',
       sharedWorkspace: 'Shared workspace',
       isolatedWorktree: 'Isolated branch',
-      workerFilesChanged: 'files changed'
+      workerFilesChanged: 'files changed',
+      subtopicsRunningParallel: 'running in parallel',
+      subtopicsAllDone: 'all completed',
+      subtopicsProgress: '{running} running / {total} sub-topics',
+      subtopicExecuting: 'Executing in sub-topic…',
+      subtopicReportTitle: 'Worker Report',
+      subtopicDoneShort: 'Done'
     },
     trace: {
       stepsUnit: 'steps',

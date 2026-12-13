@@ -83,6 +83,7 @@ type ChatDisplayItem =
       kind: 'worker_spawn_group';
       id: string;
       nodes: EventNode[];
+      reportsByWorkerTaskId: Record<string, EventNode>;
     }
   | {
       kind: 'assistant_turn';
@@ -115,6 +116,10 @@ function buildChatDisplayItems(
   const groupByBatchId = new Map<string, Extract<ChatDisplayItem, { kind: 'delegation_group' }>>();
   const assistantTurnByRunId = new Map<string, Extract<ChatDisplayItem, { kind: 'assistant_turn' }>>();
   let activeWorkerSpawnGroup: Extract<ChatDisplayItem, { kind: 'worker_spawn_group' }> | null = null;
+  const workerSpawnGroupByTaskId = new Map<
+    string,
+    Extract<ChatDisplayItem, { kind: 'worker_spawn_group' }>
+  >();
   let activeRunSeenInAssistant = false;
 
   // Deduplicate paired pending+resolved approval nodes so each approval only shows once
@@ -273,7 +278,7 @@ function buildChatDisplayItems(
       continue;
     }
 
-    // Group "delegate agent to spawn sub-topic" status nodes into dedicated cards without splitting coordinator turns
+    // Group "delegate agent to spawn sub-topic" status nodes and attach matching worker reports into one unified timeline
     if (node.type === 'status' && Boolean(node.meta?.workerStarted)) {
       if (activeWorkerSpawnGroup) {
         activeWorkerSpawnGroup.nodes.push(node);
@@ -281,11 +286,31 @@ function buildChatDisplayItems(
         activeWorkerSpawnGroup = {
           kind: 'worker_spawn_group',
           id: `worker-spawn-group-${node.id}`,
-          nodes: [node]
+          nodes: [node],
+          reportsByWorkerTaskId: {}
         };
         items.push(activeWorkerSpawnGroup);
       }
+      const workerTaskId =
+        typeof node.meta?.workerTaskId === 'string' && node.meta.workerTaskId
+          ? node.meta.workerTaskId
+          : null;
+      if (workerTaskId) {
+        workerSpawnGroupByTaskId.set(workerTaskId, activeWorkerSpawnGroup);
+      }
       continue;
+    }
+
+    if (node.type === 'handover' && Boolean(node.meta?.workerUpdate)) {
+      const workerTaskId =
+        typeof node.meta?.workerTaskId === 'string' && node.meta.workerTaskId
+          ? node.meta.workerTaskId
+          : null;
+      const matchedGroup = workerTaskId ? workerSpawnGroupByTaskId.get(workerTaskId) : undefined;
+      if (matchedGroup && workerTaskId) {
+        matchedGroup.reportsByWorkerTaskId[workerTaskId] = node;
+        continue;
+      }
     }
 
     const isSlashDisplayNode =
@@ -298,6 +323,7 @@ function buildChatDisplayItems(
       }
       if (node.type === 'prompt') {
         assistantTurnByRunId.clear();
+        workerSpawnGroupByTaskId.clear();
       }
       items.push({ kind: 'single', node });
       continue;
@@ -1241,212 +1267,495 @@ function formatReadableError(raw: string): string {
   return trimmed;
 }
 
+function formatSubtopicClock(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function formatSubtopicDuration(durationMs: number, isZh: boolean): string | null {
+  if (durationMs <= 0) return null;
+  if (durationMs >= 60_000) {
+    const mins = Math.floor(durationMs / 60_000);
+    const secs = Math.round((durationMs % 60_000) / 1000);
+    return isZh ? `${mins} 分 ${secs} 秒` : `${mins}m ${secs}s`;
+  }
+  const secStr = (durationMs / 1000).toFixed(durationMs >= 10_000 ? 0 : 1);
+  return isZh ? `${secStr} 秒` : `${secStr}s`;
+}
+
 function WorkerSpawnGroupCard({
   spawnNodes,
-  onOpenSubTopic
+  reportsByWorkerTaskId,
+  onOpenSubTopic,
+  onOpenFile
 }: {
   spawnNodes: EventNode[];
+  reportsByWorkerTaskId: Record<string, EventNode>;
   onOpenSubTopic: (workerTaskId: string) => void;
+  onOpenFile: (filePath: string, options?: OpenFileOptions) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const isZh = locale === 'zh';
   const agents = usePhasorStore((s) => s.agents);
   const tasks = usePhasorStore((s) => s.tasks);
   const runsByTask = usePhasorStore((s) => s.runsByTask);
-  const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
+  const nodesByTask = usePhasorStore((s) => s.nodesByTask);
+  const [expandedReports, setExpandedReports] = useState<Record<string, boolean>>({});
+  const [mergingByTask, setMergingByTask] = useState<Record<string, boolean>>({});
+  const [mergedByTask, setMergedByTask] = useState<Record<string, boolean>>({});
+  const [mergeErrorByTask, setMergeErrorByTask] = useState<Record<string, string | null>>({});
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  if (spawnNodes.length === 0) return null;
+  const resolvedItems = useMemo(() => {
+    return spawnNodes.map((node) => {
+      const meta = (node.meta ?? {}) as Record<string, unknown>;
+      const workerTaskId = typeof meta.workerTaskId === 'string' ? meta.workerTaskId : null;
+      const workerTitle =
+        typeof meta.workerTitle === 'string' && meta.workerTitle.trim()
+          ? meta.workerTitle.trim()
+          : node.title.replace(/^Started worker\s+/i, '');
+      const workerAgentId = (
+        typeof meta.workerAgentId === 'string' && meta.workerAgentId
+          ? meta.workerAgentId
+          : node.agentId
+      ) as AgentId;
+      const workerTask = workerTaskId ? tasks.find((tk) => tk.id === workerTaskId) : undefined;
+      const workerRuns = workerTaskId ? (runsByTask[workerTaskId] ?? EMPTY_RUNS) : EMPTY_RUNS;
+      const latestWorkerRun = workerRuns[workerRuns.length - 1];
+      const workerNodes = workerTaskId ? (nodesByTask[workerTaskId] ?? EMPTY_NODES) : EMPTY_NODES;
+      const reportNode = workerTaskId ? reportsByWorkerTaskId[workerTaskId] : undefined;
+      const reportMeta = (reportNode?.meta ?? {}) as Record<string, unknown>;
+      const workerAgentObj = agents.find((a) => a.id === workerAgentId);
+      const agentLabel = workerAgentObj?.label ?? `@${workerAgentId}`;
+
+      const rawModel =
+        (typeof reportMeta.workerModel === 'string' && reportMeta.workerModel
+          ? reportMeta.workerModel
+          : null) ??
+        workerTask?.activeModel ??
+        latestWorkerRun?.model ??
+        (typeof meta.workerModel === 'string' && meta.workerModel ? meta.workerModel : null);
+      const friendlyModel = rawModel
+        ? workerAgentObj?.models?.find((m) => m.id === rawModel)?.label ?? rawModel
+        : null;
+
+      const worktreeMode =
+        (typeof reportMeta.worktreeMode === 'string' ? reportMeta.worktreeMode : null) ??
+        workerTask?.worktreeMode ??
+        (typeof meta.worktreeMode === 'string' ? meta.worktreeMode : null);
+      const isIsolated = worktreeMode === 'isolated';
+      const workerBranch =
+        (typeof reportMeta.workerBranch === 'string' && reportMeta.workerBranch
+          ? reportMeta.workerBranch
+          : null) ??
+        workerTask?.branchName ??
+        null;
+      const changedFilesCount =
+        typeof reportMeta.changedFilesCount === 'number' ? reportMeta.changedFilesCount : 0;
+
+      const reportStatus =
+        typeof reportMeta.workerStatus === 'string' ? reportMeta.workerStatus : null;
+      const liveRunRunning =
+        latestWorkerRun?.status === 'running' ||
+        (!latestWorkerRun && !reportNode && workerTask?.status === 'running');
+      const status: 'running' | 'done' | 'failed' = liveRunRunning
+        ? 'running'
+        : reportStatus
+          ? reportStatus === 'completed'
+            ? 'done'
+            : 'failed'
+          : latestWorkerRun?.status === 'failed' || workerTask?.status === 'failed'
+            ? 'failed'
+            : latestWorkerRun?.status === 'completed' ||
+                workerTask?.status === 'review' ||
+                workerTask?.status === 'done'
+              ? 'done'
+              : 'running';
+
+      const startedAtMs = Date.parse(latestWorkerRun?.startedAt ?? node.createdAt);
+      const endedAtMs = latestWorkerRun?.endedAt ? Date.parse(latestWorkerRun.endedAt) : Number.NaN;
+      const durationMs =
+        typeof reportMeta.durationMs === 'number' && reportMeta.durationMs > 0
+          ? reportMeta.durationMs
+          : !Number.isNaN(startedAtMs) && !Number.isNaN(endedAtMs) && endedAtMs > startedAtMs
+            ? endedAtMs - startedAtMs
+            : 0;
+      const stepCount =
+        typeof reportMeta.stepCount === 'number' && reportMeta.stepCount > 0
+          ? reportMeta.stepCount
+          : workerNodes.filter((n) => n.type === 'tool_call' || n.type === 'thought').length;
+
+      // Derive live step preview text while the worker sub-topic is running
+      let liveActivityText = '';
+      if (status === 'running') {
+        const lastActiveNode = [...workerNodes]
+          .reverse()
+          .find((n) => n.type === 'tool_call' || n.type === 'thought' || n.type === 'status' || n.type === 'message');
+        if (lastActiveNode) {
+          const candidate =
+            (lastActiveNode.title && lastActiveNode.title.trim()) ||
+            lastActiveNode.content.trim().split('\n')[0] ||
+            '';
+          liveActivityText = candidate.length > 96 ? `${candidate.slice(0, 96)}…` : candidate;
+        }
+        if (!liveActivityText) {
+          const instructionFirstLine = node.content.trim().split('\n')[0] ?? '';
+          liveActivityText =
+            instructionFirstLine.length > 96
+              ? `${instructionFirstLine.slice(0, 96)}…`
+              : instructionFirstLine || t.delegationCard.subtopicExecuting;
+        }
+      }
+
+      return {
+        node,
+        reportNode,
+        workerTaskId,
+        workerTitle,
+        workerAgentId,
+        agentLabel,
+        friendlyModel,
+        isIsolated,
+        workerBranch,
+        changedFilesCount,
+        status,
+        startedAtMs: Number.isNaN(startedAtMs) ? Date.now() : startedAtMs,
+        durationMs,
+        stepCount,
+        liveActivityText,
+        promptBody: node.content.trim(),
+        reportText: reportNode?.content.trim() ?? ''
+      };
+    });
+  }, [spawnNodes, tasks, runsByTask, nodesByTask, reportsByWorkerTaskId, agents, t.delegationCard.subtopicExecuting]);
+
+  const runningCount = resolvedItems.filter((item) => item.status === 'running').length;
+  const anyRunning = runningCount > 0;
+
+  useEffect(() => {
+    if (!anyRunning) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [anyRunning]);
+
+  if (resolvedItems.length === 0) return null;
+
+  const summaryPillText =
+    runningCount === 0
+      ? `${resolvedItems.length} ${t.delegationCard.subtopicsUnit} · ${t.delegationCard.subtopicsAllDone}`
+      : runningCount === resolvedItems.length
+        ? `${resolvedItems.length} ${t.delegationCard.subtopicsUnit} · ${t.delegationCard.subtopicsRunningParallel}`
+        : t.delegationCard.subtopicsProgress
+            .replace('{running}', String(runningCount))
+            .replace('{total}', String(resolvedItems.length));
+
+  const handleOpenWorkerDiff = async (workerTaskId: string) => {
+    await usePhasorStore.getState().selectTask(workerTaskId);
+    usePhasorStore.getState().setInspectorTab('diff');
+  };
+
+  const handleMergeWorkerBack = async (workerTaskId: string) => {
+    if (mergingByTask[workerTaskId] || mergedByTask[workerTaskId]) return;
+    setMergingByTask((prev) => ({ ...prev, [workerTaskId]: true }));
+    setMergeErrorByTask((prev) => ({ ...prev, [workerTaskId]: null }));
+    try {
+      await api.mergeSubTopicToParent(workerTaskId, { mergeGitBranch: true });
+      setMergedByTask((prev) => ({ ...prev, [workerTaskId]: true }));
+    } catch (err) {
+      setMergeErrorByTask((prev) => ({
+        ...prev,
+        [workerTaskId]: err instanceof Error ? err.message : String(err)
+      }));
+    } finally {
+      setMergingByTask((prev) => ({ ...prev, [workerTaskId]: false }));
+    }
+  };
 
   return (
-    <div className="phasor-animate-in space-y-2 py-0.5">
-      <div className="flex items-center gap-2 px-0.5 text-[11.5px]">
+    <div className="phasor-animate-in space-y-3 py-1">
+      {/* Header */}
+      <div className="flex flex-wrap items-center gap-2 px-0.5 text-[11.5px]">
         <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
-          <GitFork className="h-3.5 w-3.5 text-sky-600" />
+          <GitFork className="h-3.5 w-3.5 text-indigo-600" />
           <span>{t.delegationCard.spawnSubtopicBadge}</span>
         </span>
-        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-medium text-slate-500">
-          {spawnNodes.length} {t.delegationCard.subtopicsUnit}
+        <span className="rounded-full bg-slate-100/90 px-2.5 py-0.5 text-[10.5px] font-medium text-slate-600">
+          {summaryPillText}
         </span>
       </div>
 
-      <div
-        className={
-          spawnNodes.length >= 2
-            ? 'grid grid-cols-1 gap-2.5 md:grid-cols-2'
-            : 'grid grid-cols-1 gap-2'
-        }
-      >
-        {spawnNodes.map((node) => {
-          const meta = (node.meta ?? {}) as Record<string, unknown>;
-          const workerTaskId = typeof meta.workerTaskId === 'string' ? meta.workerTaskId : null;
-          const workerTitle =
-            typeof meta.workerTitle === 'string' && meta.workerTitle.trim()
-              ? meta.workerTitle.trim()
-              : node.title.replace(/^Started worker\s+/i, '');
-          const workerAgentId = (
-            typeof meta.workerAgentId === 'string' && meta.workerAgentId
-              ? meta.workerAgentId
-              : node.agentId
-          ) as AgentId;
-          const workerTask = workerTaskId ? tasks.find((tk) => tk.id === workerTaskId) : undefined;
-          const workerRuns = workerTaskId ? (runsByTask[workerTaskId] ?? []) : [];
-          const latestWorkerRun = workerRuns[workerRuns.length - 1];
-          const workerAgentObj = agents.find((a) => a.id === workerAgentId);
-          const agentLabel = workerAgentObj?.label ?? `@${workerAgentId}`;
-          const rawModel =
-            workerTask?.activeModel ??
-            latestWorkerRun?.model ??
-            (typeof meta.workerModel === 'string' && meta.workerModel ? meta.workerModel : null);
-          const friendlyModel = rawModel
-            ? workerAgentObj?.models?.find((m) => m.id === rawModel)?.label ?? rawModel
-            : null;
-          const isIsolated =
-            (workerTask?.worktreeMode ?? meta.worktreeMode) === 'isolated';
+      {/* Top Porcelain Capsule Strip (laser border chase when running) */}
+      <div className="flex flex-wrap gap-2.5">
+        {resolvedItems.map((item) => {
+          const liveElapsed = formatSubtopicClock(Math.max(0, nowMs - item.startedAtMs));
+          const titleTip = `${item.workerTitle} · ${item.agentLabel}${item.friendlyModel ? ` (${item.friendlyModel})` : ''} · ${
+            item.isIsolated ? t.delegationCard.isolatedWorktree : t.delegationCard.sharedWorkspace
+          }`;
+          return (
+            <button
+              key={`cap-${item.node.id}`}
+              type="button"
+              title={titleTip}
+              data-status={item.status}
+              onClick={() => {
+                if (item.workerTaskId) onOpenSubTopic(item.workerTaskId);
+              }}
+              className={`phasor-subtopic-capsule-wrap text-left ${
+                item.workerTaskId ? 'cursor-pointer' : 'cursor-default'
+              }`}
+            >
+              <span className="relative z-[1] inline-flex items-center gap-2 rounded-full bg-white py-1.5 pl-2 pr-3">
+                <span className="flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-md bg-slate-50 ring-1 ring-slate-200/70">
+                  <AgentBrandIcon agentId={item.workerAgentId} size={13} />
+                </span>
+                <span className="max-w-[190px] truncate text-[12.5px] font-semibold text-slate-900">
+                  {item.workerTitle}
+                </span>
+                <span className="hidden font-mono text-[10.5px] text-slate-400 sm:inline">
+                  {item.agentLabel}
+                </span>
+                {item.status === 'running' ? (
+                  <>
+                    <span className="phasor-radar-dot" />
+                    <span className="font-mono text-[11px] font-medium tabular-nums text-indigo-600">
+                      {liveElapsed}
+                    </span>
+                  </>
+                ) : item.status === 'failed' ? (
+                  <>
+                    <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-rose-500" />
+                    <span className="font-mono text-[10.5px] text-rose-600">
+                      {t.delegationCard.failed}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-emerald-500" />
+                    <span className="font-mono text-[10.5px] text-slate-500">
+                      {t.delegationCard.subtopicDoneShort}
+                    </span>
+                  </>
+                )}
+              </span>
+            </button>
+          );
+        })}
+      </div>
 
-          const isRunning =
-            latestWorkerRun?.status === 'running' ||
-            (!latestWorkerRun && workerTask?.status === 'running');
-          const isFailed =
-            latestWorkerRun?.status === 'failed' || workerTask?.status === 'failed';
-          const isDone =
-            !isRunning &&
-            !isFailed &&
-            (latestWorkerRun?.status === 'completed' ||
-              workerTask?.status === 'review' ||
-              workerTask?.status === 'done');
+      {/* Vertical Optical Timeline */}
+      <div className="relative space-y-2.5 pl-5">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-1.5 left-[6px] top-1 w-[1.5px] overflow-hidden rounded-full bg-slate-200/90"
+        >
+          {anyRunning && <div className="phasor-timeline-rail-pulse" />}
+        </div>
 
-          const promptBody = node.content.trim();
-          const isLong = promptBody.length > 140 || promptBody.split('\n').length > 2;
-          const isPromptExpanded = Boolean(expandedMap[node.id]);
+        {resolvedItems.map((item) => {
+          const isRunning = item.status === 'running';
+          const isFailed = item.status === 'failed';
+          const isDone = item.status === 'done';
+          const reportText = item.reportText;
+          const isLongReport =
+            reportText.length > 260 || reportText.split('\n').length > 5;
+          const isExpanded = Boolean(expandedReports[item.node.id]);
+          const formattedDuration = isRunning
+            ? formatSubtopicClock(Math.max(0, nowMs - item.startedAtMs))
+            : formatSubtopicDuration(item.durationMs, isZh);
+          const merging = item.workerTaskId ? Boolean(mergingByTask[item.workerTaskId]) : false;
+          const merged = item.workerTaskId ? Boolean(mergedByTask[item.workerTaskId]) : false;
+          const mergeErr = item.workerTaskId ? mergeErrorByTask[item.workerTaskId] : null;
 
           return (
             <div
-              key={node.id}
-              data-node-id={node.id}
-              role={workerTaskId ? 'button' : undefined}
-              tabIndex={workerTaskId ? 0 : undefined}
-              onClick={() => {
-                if (workerTaskId) onOpenSubTopic(workerTaskId);
-              }}
-              onKeyDown={(e) => {
-                if (workerTaskId && (e.key === 'Enter' || e.key === ' ')) {
-                  e.preventDefault();
-                  onOpenSubTopic(workerTaskId);
-                }
-              }}
-              className={`group flex flex-col justify-between rounded-2xl border bg-white px-3.5 py-2.5 text-xs shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] transition ${
-                workerTaskId
-                  ? 'cursor-pointer hover:border-sky-300/90 hover:shadow-[0_4px_14px_-6px_rgba(14,165,233,0.2)]'
-                  : ''
-              } ${
+              key={item.node.id}
+              data-node-id={item.reportNode?.id ?? item.node.id}
+              className={`relative rounded-xl border px-3.5 py-3 text-xs shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors ${
                 isRunning
-                  ? 'border-sky-200/90'
-                  : isDone
-                    ? 'border-emerald-200/80'
-                    : isFailed
-                      ? 'border-rose-200/90'
-                      : 'border-slate-200/90'
+                  ? 'border-indigo-200/80 bg-gradient-to-b from-white to-slate-50/45'
+                  : isFailed
+                    ? 'border-rose-200/85 bg-white'
+                    : 'border-[#E6E9EF] bg-white'
               }`}
             >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-slate-200/80 bg-white shadow-2xs">
-                      <AgentBrandIcon agentId={workerAgentId} size={14} />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-[12.5px] font-semibold text-slate-900">
-                          {workerTitle}
-                        </span>
-                        <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
-                          {agentLabel}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-400">
-                        {friendlyModel && <span className="truncate font-mono">{friendlyModel}</span>}
-                        {friendlyModel && <span>·</span>}
-                        <span>
-                          {isIsolated
-                            ? t.delegationCard.isolatedWorktree
-                            : t.delegationCard.sharedWorkspace}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
+              {/* Timeline Rail Node Dot */}
+              <span
+                aria-hidden="true"
+                className={`absolute -left-[17px] top-[18px] h-[7px] w-[7px] rounded-full border-[1.8px] ${
+                  isRunning
+                    ? 'border-indigo-600 bg-white shadow-[0_0_0_3px_rgba(79,70,229,0.14)]'
+                    : isFailed
+                      ? 'border-rose-500 bg-rose-500'
+                      : 'border-emerald-500 bg-emerald-500'
+                }`}
+              />
 
-                  <span
-                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
-                      isRunning
-                        ? 'bg-sky-50 text-sky-600'
-                        : isDone
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : isFailed
-                            ? 'bg-rose-50 text-rose-600'
-                            : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    {isRunning ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    ) : isDone ? (
-                      <Check className="h-3 w-3" />
-                    ) : null}
-                    <span>
-                      {isRunning
-                        ? t.delegationCard.running
-                        : isDone
-                          ? t.delegationCard.completed
-                          : isFailed
-                            ? t.delegationCard.failed
-                            : t.delegationCard.running}
-                    </span>
+              {/* Timeline Item Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <span className="flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-md bg-slate-50 ring-1 ring-slate-200/70">
+                    <AgentBrandIcon agentId={item.workerAgentId} size={13} />
                   </span>
+                  <span className="truncate text-[12.5px] font-semibold text-slate-900">
+                    {item.workerTitle}
+                  </span>
+                  {item.friendlyModel && (
+                    <span className="hidden truncate font-mono text-[10.5px] text-slate-400 sm:inline">
+                      {item.friendlyModel}
+                    </span>
+                  )}
+                  {formattedDuration && (
+                    <span className="font-mono text-[10.5px] tabular-nums text-slate-400">
+                      · {formattedDuration}
+                    </span>
+                  )}
+                  {item.stepCount > 0 && (
+                    <span className="hidden text-[10.5px] text-slate-400 md:inline">
+                      · {item.stepCount} {t.trace.stepsUnit}
+                    </span>
+                  )}
                 </div>
 
-                {promptBody && (
-                  <p
-                    className={`mt-2 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-slate-600 ${
-                      isLong && !isPromptExpanded ? 'line-clamp-2' : ''
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  {item.isIsolated && item.workerBranch && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-slate-50 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600">
+                      <GitBranch className="h-2.5 w-2.5 text-slate-400" />
+                      <span className="max-w-[140px] truncate">{item.workerBranch}</span>
+                    </span>
+                  )}
+                  {item.changedFilesCount > 0 && (
+                    <span className="inline-flex items-center rounded-full border border-slate-200/90 bg-slate-50 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600">
+                      ±{item.changedFilesCount} {t.delegationCard.workerFilesChanged}
+                    </span>
+                  )}
+                  <span
+                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-medium ${
+                      isRunning
+                        ? 'border-indigo-100 bg-indigo-50/90 text-indigo-700'
+                        : isFailed
+                          ? 'border-rose-200/80 bg-rose-50 text-rose-700'
+                          : 'border-emerald-200/70 bg-emerald-50/75 text-emerald-700'
                     }`}
                   >
-                    {promptBody}
-                  </p>
-                )}
-              </div>
-
-              <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-100 pt-1.5 text-[11px]">
-                <div>
-                  {isLong && (
+                    {isRunning
+                      ? t.delegationCard.running
+                      : isFailed
+                        ? t.delegationCard.failed
+                        : t.delegationCard.completed}
+                  </span>
+                  {item.workerTaskId && (
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setExpandedMap((prev) => ({
+                      onClick={() => onOpenSubTopic(item.workerTaskId!)}
+                      className="inline-flex items-center gap-0.5 rounded-lg border border-transparent px-2 py-0.5 text-[11px] font-medium text-slate-500 transition hover:border-indigo-200/80 hover:bg-indigo-50/80 hover:text-indigo-600"
+                    >
+                      <span>{t.delegationCard.enterSubtopic}</span>
+                      <ArrowUpRight className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Body: Live Running Scan OR Porcelain Worker Report */}
+              {isRunning ? (
+                <div className="mt-2">
+                  <div className="flex items-center justify-between gap-3 text-[12px] text-slate-500">
+                    <span className="min-w-0 truncate">{item.liveActivityText}</span>
+                    <span className="shrink-0 font-mono text-[10.5px] text-slate-400">
+                      {item.isIsolated
+                        ? t.delegationCard.isolatedWorktree
+                        : t.delegationCard.sharedWorkspace}
+                    </span>
+                  </div>
+                  <div className="phasor-scan-bar mt-2" />
+                </div>
+              ) : reportText ? (
+                <div className="mt-2 border-t border-slate-100/90 pt-2">
+                  <div
+                    className={`overflow-y-auto text-[12.5px] leading-relaxed text-slate-700 transition-[max-height] duration-200 ${
+                      isExpanded ? 'max-h-[460px]' : 'max-h-[168px]'
+                    }`}
+                  >
+                    <MarkdownView content={reportText} onOpenFile={onOpenFile} />
+                  </div>
+                  {isLongReport && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedReports((prev) => ({
                           ...prev,
-                          [node.id]: !prev[node.id]
-                        }));
-                      }}
-                      className="inline-flex items-center gap-0.5 font-medium text-slate-400 transition hover:text-sky-600"
+                          [item.node.id]: !prev[item.node.id]
+                        }))
+                      }
+                      className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 transition hover:text-indigo-600"
                     >
                       <span>
-                        {isPromptExpanded
-                          ? t.delegationCard.collapseInstruction
-                          : t.delegationCard.expandInstruction}
+                        {isExpanded
+                          ? t.delegationCard.collapseReport
+                          : t.delegationCard.expandReport}
                       </span>
                       <ChevronDown
-                        className={`h-3 w-3 transition-transform ${
-                          isPromptExpanded ? 'rotate-180' : ''
+                        className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                          isExpanded ? 'rotate-180' : ''
                         }`}
                       />
                     </button>
                   )}
                 </div>
-                {workerTaskId && (
-                  <span className="inline-flex items-center gap-0.5 font-medium text-sky-600 transition group-hover:text-sky-700">
-                    <span>{t.delegationCard.enterSubtopic}</span>
-                    <ArrowUpRight className="h-3 w-3" />
-                  </span>
-                )}
-              </div>
+              ) : item.promptBody ? (
+                <p className="mt-2 line-clamp-2 whitespace-pre-wrap break-words border-t border-slate-100/90 pt-2 text-[12px] leading-relaxed text-slate-500">
+                  {item.promptBody}
+                </p>
+              ) : null}
+
+              {/* Isolated Worktree / Changed Files Action Bar */}
+              {isDone && item.workerTaskId && (item.isIsolated || item.changedFilesCount > 0) && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenWorkerDiff(item.workerTaskId!)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 shadow-2xs transition hover:border-indigo-200 hover:bg-indigo-50/50 hover:text-indigo-700"
+                  >
+                    <FileDiff className="h-3 w-3" />
+                    <span>{t.delegationCard.workerViewDiff}</span>
+                  </button>
+                  {item.isIsolated && (
+                    <button
+                      type="button"
+                      disabled={merging || merged}
+                      onClick={() => void handleMergeWorkerBack(item.workerTaskId!)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium shadow-2xs transition disabled:opacity-70 ${
+                        merged
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          : 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
+                      }`}
+                    >
+                      {merging ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : merged ? (
+                        <Check className="h-3 w-3" />
+                      ) : (
+                        <GitMerge className="h-3 w-3" />
+                      )}
+                      <span>
+                        {merging
+                          ? t.delegationCard.workerMerging
+                          : merged
+                            ? t.delegationCard.workerMerged
+                            : t.delegationCard.workerMergeBack}
+                      </span>
+                    </button>
+                  )}
+                  {mergeErr && (
+                    <span className="truncate text-[10.5px] text-rose-600" title={mergeErr}>
+                      {mergeErr}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}
@@ -1768,20 +2077,20 @@ function EventCard({
           : null;
 
       return (
-        <div className="phasor-animate-in rounded-2xl border border-emerald-200/85 bg-gradient-to-br from-emerald-50/55 via-white to-sky-50/35 px-3.5 py-3 text-xs shadow-2xs">
+        <div className="phasor-animate-in rounded-xl border border-[#E6E9EF] bg-white px-3.5 py-3 text-xs shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => {
                 if (workerTaskId) void usePhasorStore.getState().selectTask(workerTaskId);
               }}
-              className="group inline-flex min-w-0 items-center gap-2 text-left font-semibold text-slate-900 transition hover:text-sky-700"
+              className="group inline-flex min-w-0 items-center gap-2 text-left font-semibold text-slate-900 transition hover:text-indigo-600"
             >
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-emerald-200/80 bg-white shadow-2xs">
-                <AgentBrandIcon agentId={node.agentId} size={14} />
+              <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-md bg-slate-50 ring-1 ring-slate-200/70">
+                <AgentBrandIcon agentId={node.agentId} size={13} />
               </span>
-              <span className="truncate text-[13px]">
-                {isZh ? `协作回报 · ${workerTitle}` : `Update from worker ${workerTitle}`}
+              <span className="truncate text-[12.5px]">
+                {t.delegationCard.subtopicReportTitle} · {workerTitle}
               </span>
               {workerModel && (
                 <span className="hidden truncate font-mono text-[10.5px] font-normal text-slate-400 sm:inline">
@@ -1801,36 +2110,32 @@ function EventCard({
             </button>
             <div className="flex shrink-0 flex-wrap items-center gap-1.5">
               {isIsolated && workerBranch && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-violet-200/80 bg-violet-50/80 px-2 py-0.5 font-mono text-[10px] font-medium text-violet-700">
-                  <GitBranch className="h-2.5 w-2.5" />
+                <span className="inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-slate-50 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600">
+                  <GitBranch className="h-2.5 w-2.5 text-slate-400" />
                   <span className="max-w-[160px] truncate">{workerBranch}</span>
                 </span>
               )}
               {changedFilesCount > 0 && (
-                <span className="inline-flex items-center rounded-full border border-sky-200/80 bg-sky-50/80 px-2 py-0.5 font-mono text-[10px] font-medium text-sky-700">
+                <span className="inline-flex items-center rounded-full border border-slate-200/90 bg-slate-50 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600">
                   ±{changedFilesCount} {t.delegationCard.workerFilesChanged}
                 </span>
               )}
               <span
-                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                className={`shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] font-medium ${
                   workerStatus === 'completed'
-                    ? 'bg-emerald-100 text-emerald-700'
-                    : 'bg-rose-100 text-rose-700'
+                    ? 'border-emerald-200/70 bg-emerald-50/75 text-emerald-700'
+                    : 'border-rose-200/80 bg-rose-50 text-rose-700'
                 }`}
               >
                 {workerStatus === 'completed'
-                  ? isZh
-                    ? '已完成'
-                    : 'Done'
-                  : isZh
-                    ? '异常'
-                    : workerStatus}
+                  ? t.delegationCard.completed
+                  : t.delegationCard.failed}
               </span>
               {workerTaskId && (
                 <button
                   type="button"
                   onClick={() => void usePhasorStore.getState().selectTask(workerTaskId)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200/90 bg-white px-2 py-0.5 text-[11px] font-medium text-emerald-700 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50"
+                  className="inline-flex items-center gap-0.5 rounded-lg border border-transparent px-2 py-0.5 text-[11px] font-medium text-slate-500 transition hover:border-indigo-200/80 hover:bg-indigo-50/80 hover:text-indigo-600"
                 >
                   <span>{t.delegationCard.enterSubtopic}</span>
                   <ArrowUpRight className="h-3 w-3" />
@@ -1840,53 +2145,41 @@ function EventCard({
           </div>
 
           {noteText && (
-            <div className="mt-2.5 overflow-hidden rounded-xl border border-emerald-100/90 bg-white/95">
+            <div className="mt-2 border-t border-slate-100/90 pt-2">
               <div
-                className={`overflow-y-auto px-3.5 py-2.5 text-[12.5px] transition-[max-height] duration-200 ${
+                className={`overflow-y-auto text-[12.5px] leading-relaxed text-slate-700 transition-[max-height] duration-200 ${
                   reportExpanded ? 'max-h-[460px]' : 'max-h-[168px]'
                 }`}
               >
                 <MarkdownView content={noteText} onOpenFile={onOpenFile} />
               </div>
               {isLongReport && (
-                <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/60 px-3 py-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setReportExpanded((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 transition hover:text-sky-700"
-                  >
-                    <span>
-                      {reportExpanded
-                        ? t.delegationCard.collapseReport
-                        : t.delegationCard.expandReport}
-                    </span>
-                    <ChevronDown
-                      className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                        reportExpanded ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-                  {workerTaskId && (
-                    <button
-                      type="button"
-                      onClick={() => void usePhasorStore.getState().selectTask(workerTaskId)}
-                      className="inline-flex items-center gap-0.5 text-[11px] font-medium text-amber-600 transition hover:text-amber-700"
-                    >
-                      <span>{t.delegationCard.enterSubtopic}</span>
-                      <ArrowUpRight className="h-3 w-3" />
-                    </button>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setReportExpanded((v) => !v)}
+                  className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 transition hover:text-indigo-600"
+                >
+                  <span>
+                    {reportExpanded
+                      ? t.delegationCard.collapseReport
+                      : t.delegationCard.expandReport}
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                      reportExpanded ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
               )}
             </div>
           )}
 
           {workerTaskId && (isIsolated || changedFilesCount > 0) && (
-            <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-emerald-100/80 pt-2">
+            <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2">
               <button
                 type="button"
                 onClick={() => void handleOpenWorkerDiff()}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 shadow-2xs transition hover:border-sky-300 hover:bg-sky-50/50 hover:text-sky-700"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 shadow-2xs transition hover:border-indigo-200 hover:bg-indigo-50/50 hover:text-indigo-700"
               >
                 <FileDiff className="h-3 w-3" />
                 <span>{t.delegationCard.workerViewDiff}</span>
@@ -1896,10 +2189,10 @@ function EventCard({
                   type="button"
                   disabled={mergingWorker || workerMerged}
                   onClick={() => void handleMergeWorkerBack()}
-                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold shadow-2xs transition disabled:opacity-70 ${
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium shadow-2xs transition disabled:opacity-70 ${
                     workerMerged
                       ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                      : 'border-emerald-300 bg-emerald-600 text-white hover:bg-emerald-700'
+                      : 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
                   }`}
                 >
                   {mergingWorker ? (
@@ -2834,7 +3127,9 @@ export function SessionConversationPane({
                   >
                     <WorkerSpawnGroupCard
                       spawnNodes={item.nodes}
+                      reportsByWorkerTaskId={item.reportsByWorkerTaskId}
                       onOpenSubTopic={(workerTaskId) => void selectTask(workerTaskId)}
+                      onOpenFile={(filePath, opts) => void openFileInInspector(task.id, filePath, opts)}
                     />
                   </div>
                 ) : item.kind === 'delegation_result_group' ? (

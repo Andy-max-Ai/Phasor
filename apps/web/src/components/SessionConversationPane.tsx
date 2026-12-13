@@ -1662,12 +1662,22 @@ function WorkerSpawnGroupCard({
                 </div>
               ) : reportText ? (
                 <div className="mt-2 border-t border-slate-100/90 pt-2">
-                  <div
-                    className={`overflow-y-auto text-[12.5px] leading-relaxed text-slate-700 transition-[max-height] duration-200 ${
-                      isExpanded ? 'max-h-[460px]' : 'max-h-[168px]'
-                    }`}
-                  >
-                    <MarkdownView content={reportText} onOpenFile={onOpenFile} />
+                  <div className="relative">
+                    <div
+                      className={`text-[12.5px] leading-relaxed text-slate-700 transition-[max-height] duration-200 ${
+                        isLongReport && !isExpanded
+                          ? 'max-h-[168px] overflow-hidden'
+                          : 'max-h-[520px] overflow-y-auto'
+                      }`}
+                    >
+                      <MarkdownView content={reportText} onOpenFile={onOpenFile} />
+                    </div>
+                    {isLongReport && !isExpanded && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-white via-white/85 to-transparent"
+                      />
+                    )}
                   </div>
                   {isLongReport && (
                     <button
@@ -1678,7 +1688,7 @@ function WorkerSpawnGroupCard({
                           [item.node.id]: !prev[item.node.id]
                         }))
                       }
-                      className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 transition hover:text-indigo-600"
+                      className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 transition hover:text-indigo-600"
                     >
                       <span>
                         {isExpanded
@@ -2134,18 +2144,28 @@ function EventCard({
 
           {noteText && (
             <div className="mt-2 border-t border-slate-100/90 pt-2">
-              <div
-                className={`overflow-y-auto text-[12.5px] leading-relaxed text-slate-700 transition-[max-height] duration-200 ${
-                  reportExpanded ? 'max-h-[460px]' : 'max-h-[168px]'
-                }`}
-              >
-                <MarkdownView content={noteText} onOpenFile={onOpenFile} />
+              <div className="relative">
+                <div
+                  className={`text-[12.5px] leading-relaxed text-slate-700 transition-[max-height] duration-200 ${
+                    isLongReport && !reportExpanded
+                      ? 'max-h-[168px] overflow-hidden'
+                      : 'max-h-[520px] overflow-y-auto'
+                  }`}
+                >
+                  <MarkdownView content={noteText} onOpenFile={onOpenFile} />
+                </div>
+                {isLongReport && !reportExpanded && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-white via-white/85 to-transparent"
+                  />
+                )}
               </div>
               {isLongReport && (
                 <button
                   type="button"
                   onClick={() => setReportExpanded((v) => !v)}
-                  className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 transition hover:text-indigo-600"
+                  className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 transition hover:text-indigo-600"
                 >
                   <span>
                     {reportExpanded

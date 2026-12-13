@@ -12,6 +12,12 @@ export default defineConfig({
           if (id.includes('@xyflow/react')) return 'vendor-xyflow';
           if (id.includes('gsap')) return 'vendor-gsap';
           if (id.includes('lucide-react')) return 'vendor-icons';
+          if (id.includes('/motion/') || id.includes('\\motion\\') || id.includes('framer-motion')) {
+            return 'vendor-motion';
+          }
+          if (id.includes('/zod/') || id.includes('\\zod\\')) {
+            return 'vendor-zod';
+          }
           if (
             id.includes('react-dom') ||
             id.includes('/react/') ||

@@ -1,6 +1,11 @@
 import {
   Archive,
+  ArrowDown,
+  ArrowUp,
   Box,
+  Check,
+  ChevronLeft,
+  ChevronRight,
   Database,
   Download,
   FileSpreadsheet,
@@ -8,8 +13,10 @@ import {
   Folder,
   Grid3X3,
   Loader2,
+  Presentation,
   RefreshCw,
   Search,
+  StickyNote,
   Table2,
   Type
 } from 'lucide-react';
@@ -19,6 +26,8 @@ import { sanitizeGfmHtmlSnippet } from '../../lib/markdown-html';
 import {
   type ArchiveEntryItem,
   getFileExtension,
+  type ParsedPptxSlide,
+  parsePptxSlideXml,
   parseTarBuffer
 } from '../../lib/previewUtils';
 
@@ -35,15 +44,21 @@ function formatBytes(bytes: number): string {
 export function ExcelPreview({
   src,
   fileName,
+  embedded = false,
   isZh = true
 }: {
   src: string;
   fileName: string;
+  embedded?: boolean;
   isZh?: boolean;
 }) {
-  const [sheets, setSheets] = useState<Array<{ name: string; rows: string[][] }>>([]);
+  const [sheets, setSheets] = useState<Array<{ name: string; rows: string[][]; totalRawRows: number }>>([]);
   const [activeSheet, setActiveSheet] = useState(0);
   const [query, setQuery] = useState('');
+  const [sortCol, setSortCol] = useState<number | null>(null);
+  const [sortAsc, setSortAsc] = useState(true);
+  const [visibleLimit, setVisibleLimit] = useState(500);
+  const [copiedCellKey, setCopiedCellKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,6 +66,8 @@ export function ExcelPreview({
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setSortCol(null);
+    setVisibleLimit(500);
     const load = async () => {
       try {
         const res = await fetch(src);
@@ -65,10 +82,10 @@ export function ExcelPreview({
             defval: '',
             blankrows: false
           });
-          const rows = rawRows.slice(0, 500).map((r) =>
+          const rows = rawRows.slice(0, 10000).map((r) =>
             Array.isArray(r) ? r.map((cell) => (cell === null || cell === undefined ? '' : String(cell))) : []
           );
-          return { name, rows };
+          return { name, rows, totalRawRows: rawRows.length };
         });
         if (!cancelled) {
           setSheets(parsed);
@@ -91,11 +108,39 @@ export function ExcelPreview({
   const current = sheets[activeSheet];
   const headers = current?.rows[0] ?? [];
   const dataRows = current?.rows.slice(1) ?? [];
-  const filteredRows = useMemo(() => {
+  const filteredAndSortedRows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return dataRows;
-    return dataRows.filter((r) => r.some((cell) => cell.toLowerCase().includes(q)));
-  }, [dataRows, query]);
+    let rows = q
+      ? dataRows.filter((r) => r.some((cell) => cell.toLowerCase().includes(q)))
+      : dataRows;
+    if (sortCol !== null) {
+      rows = [...rows].sort((a, b) => {
+        const av = a[sortCol] ?? '';
+        const bv = b[sortCol] ?? '';
+        const an = Number(av.replace(/,/g, ''));
+        const bn = Number(bv.replace(/,/g, ''));
+        if (av !== '' && bv !== '' && Number.isFinite(an) && Number.isFinite(bn)) {
+          return sortAsc ? an - bn : bn - an;
+        }
+        return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
+      });
+    }
+    return rows;
+  }, [dataRows, query, sortCol, sortAsc]);
+
+  const visibleRows = filteredAndSortedRows.slice(0, visibleLimit);
+  const totalDataRows = Math.max(dataRows.length, (current?.totalRawRows ?? 1) - 1);
+  const hasMoreRows = filteredAndSortedRows.length > visibleLimit;
+
+  const handleCopyCell = (cellKey: string, value: string) => {
+    if (!value) return;
+    void navigator.clipboard?.writeText(value).then(() => {
+      setCopiedCellKey(cellKey);
+      window.setTimeout(() => {
+        setCopiedCellKey((prev) => (prev === cellKey ? null : prev));
+      }, 1100);
+    });
+  };
 
   if (loading) {
     return (
@@ -115,17 +160,23 @@ export function ExcelPreview({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 bg-slate-50/80 px-3 py-2">
-        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-700">
-          <FileSpreadsheet className="h-3 w-3" />
-          EXCEL
-        </span>
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 bg-slate-50/80 px-3 py-1.5">
+        {!embedded && (
+          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-700">
+            <FileSpreadsheet className="h-3 w-3" />
+            EXCEL
+          </span>
+        )}
         <div className="flex items-center gap-1 overflow-x-auto">
           {sheets.map((s, idx) => (
             <button
               key={s.name}
               type="button"
-              onClick={() => setActiveSheet(idx)}
+              onClick={() => {
+                setActiveSheet(idx);
+                setSortCol(null);
+                setVisibleLimit(500);
+              }}
               className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
                 idx === activeSheet
                   ? 'bg-emerald-600 text-white shadow-2xs'
@@ -136,7 +187,12 @@ export function ExcelPreview({
             </button>
           ))}
         </div>
-        <div className="relative ml-auto flex min-w-[140px] max-w-xs flex-1 items-center">
+        <span className="hidden font-mono text-[10.5px] text-slate-400 sm:inline">
+          {filteredAndSortedRows.length}
+          {totalDataRows > dataRows.length ? ` / ${totalDataRows}` : ''} {isZh ? '行' : 'rows'} ×{' '}
+          {headers.length} {isZh ? '列' : 'cols'}
+        </span>
+        <div className="relative ml-auto flex min-w-[130px] max-w-xs flex-1 items-center">
           <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
           <input
             type="text"
@@ -162,41 +218,97 @@ export function ExcelPreview({
             {isZh ? '当前工作表为空' : 'Current sheet is empty'}
           </div>
         ) : (
-          <table className="w-full border-collapse text-left text-[11.5px]">
-            <thead className="sticky top-0 z-10 bg-slate-100/95 text-slate-700 backdrop-blur-xs">
-              <tr>
-                <th className="w-10 border-b border-r border-slate-200 px-2 py-1.5 text-center font-mono text-[10px] text-slate-400">
-                  #
-                </th>
-                {headers.map((h, i) => (
-                  <th
-                    key={i}
-                    className="whitespace-nowrap border-b border-r border-slate-200 px-2.5 py-1.5 font-semibold"
-                  >
-                    {h || `Col ${i + 1}`}
+          <>
+            <table className="w-full border-collapse text-left text-[11.5px]">
+              <thead className="sticky top-0 z-10 bg-slate-100/95 text-slate-700 backdrop-blur-xs">
+                <tr>
+                  <th className="w-10 border-b border-r border-slate-200 px-2 py-1.5 text-center font-mono text-[10px] text-slate-400">
+                    #
                   </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredRows.map((row, rIdx) => (
-                <tr key={rIdx} className="hover:bg-emerald-50/30">
-                  <td className="border-r border-slate-100 bg-slate-50/60 px-2 py-1 text-center font-mono text-[10px] text-slate-400">
-                    {rIdx + 1}
-                  </td>
-                  {headers.map((_, cIdx) => (
-                    <td
-                      key={cIdx}
-                      className="max-w-[320px] truncate border-r border-slate-100 px-2.5 py-1 text-slate-700"
-                      title={row[cIdx] ?? ''}
+                  {headers.map((h, i) => (
+                    <th
+                      key={i}
+                      onClick={() => {
+                        if (sortCol === i) {
+                          setSortAsc((a) => !a);
+                        } else {
+                          setSortCol(i);
+                          setSortAsc(true);
+                        }
+                      }}
+                      title={isZh ? '点击按此列排序' : 'Click to sort'}
+                      className="cursor-pointer whitespace-nowrap select-none border-b border-r border-slate-200 px-2.5 py-1.5 font-semibold transition hover:bg-slate-200/60"
                     >
-                      {row[cIdx] ?? ''}
-                    </td>
+                      <span className="inline-flex items-center gap-1">
+                        <span>{h || `Col ${i + 1}`}</span>
+                        {sortCol === i &&
+                          (sortAsc ? (
+                            <ArrowUp className="h-3 w-3 text-emerald-600" />
+                          ) : (
+                            <ArrowDown className="h-3 w-3 text-emerald-600" />
+                          ))}
+                      </span>
+                    </th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {visibleRows.map((row, rIdx) => (
+                  <tr key={rIdx} className="hover:bg-emerald-50/30">
+                    <td className="border-r border-slate-100 bg-slate-50/60 px-2 py-1 text-center font-mono text-[10px] text-slate-400">
+                      {rIdx + 1}
+                    </td>
+                    {headers.map((_, cIdx) => {
+                      const val = row[cIdx] ?? '';
+                      const cellKey = `${rIdx}-${cIdx}`;
+                      const isCopied = copiedCellKey === cellKey;
+                      return (
+                        <td
+                          key={cIdx}
+                          onClick={() => handleCopyCell(cellKey, val)}
+                          className="max-w-[320px] cursor-pointer truncate border-r border-slate-100 px-2.5 py-1 text-slate-700 transition hover:bg-emerald-50/70"
+                          title={
+                            isCopied
+                              ? isZh
+                                ? '已复制'
+                                : 'Copied'
+                              : val
+                                ? `${val}${isZh ? '（点击复制）' : ' (Click to copy)'}`
+                                : ''
+                          }
+                        >
+                          {isCopied ? (
+                            <span className="inline-flex items-center gap-1 font-medium text-emerald-600">
+                              <Check className="h-3 w-3 shrink-0" />
+                              <span className="truncate">{val}</span>
+                            </span>
+                          ) : (
+                            val
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {hasMoreRows && (
+              <div className="flex items-center justify-center gap-2 border-t border-slate-100 bg-slate-50/60 px-3 py-2 text-[11px] text-slate-500">
+                <span>
+                  {isZh
+                    ? `已显示前 ${visibleRows.length} 行（共 ${filteredAndSortedRows.length} 行）`
+                    : `Showing ${visibleRows.length} of ${filteredAndSortedRows.length} rows`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((prev) => prev + 500)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-0.5 font-medium text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700"
+                >
+                  {isZh ? '加载更多 (+500)' : 'Load more (+500)'}
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
@@ -209,10 +321,12 @@ export function ExcelPreview({
 export function WordDocxPreview({
   src,
   fileName,
+  embedded = false,
   isZh = true
 }: {
   src: string;
   fileName: string;
+  embedded?: boolean;
   isZh?: boolean;
 }) {
   const [html, setHtml] = useState('');
@@ -262,21 +376,23 @@ export function WordDocxPreview({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-slate-50/60">
-      <div className="flex items-center justify-between border-b border-slate-200/80 bg-white px-3.5 py-2">
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-700">
-          <FileText className="h-3.5 w-3.5" />
-          <span>{fileName}</span>
-        </span>
-        <a
-          href={src}
-          download={fileName}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:text-slate-900"
-        >
-          <Download className="h-3 w-3" />
-          <span>{isZh ? '下载' : 'Download'}</span>
-        </a>
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto p-5">
+      {!embedded && (
+        <div className="flex items-center justify-between border-b border-slate-200/80 bg-white px-3.5 py-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-700">
+            <FileText className="h-3.5 w-3.5" />
+            <span>{fileName}</span>
+          </span>
+          <a
+            href={src}
+            download={fileName}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:text-slate-900"
+          >
+            <Download className="h-3 w-3" />
+            <span>{isZh ? '下载' : 'Download'}</span>
+          </a>
+        </div>
+      )}
+      <div className={`min-h-0 flex-1 overflow-auto ${embedded ? 'p-3.5' : 'p-5'}`}>
         <article
           className="mx-auto max-w-3xl rounded-2xl border border-slate-200/90 bg-white p-7 text-sm leading-7 text-slate-800 shadow-xs [&_h1]:mb-3 [&_h1]:text-xl [&_h1]:font-bold [&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-4 [&_h3]:mb-1.5 [&_h3]:text-base [&_h3]:font-semibold [&_p]:mb-3 [&_table]:my-3 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-slate-200 [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:border-slate-200 [&_th]:bg-slate-50 [&_th]:px-2.5 [&_th]:py-1.5 [&_ul]:mb-3 [&_ul]:list-disc [&_ul]:pl-5"
           // Sanitized via DOMParser allowlist in sanitizeGfmHtmlSnippet
@@ -1022,6 +1138,298 @@ export function ArchivePreview({
             <pre className="min-h-0 flex-1 overflow-auto p-3 font-mono text-[11px] leading-5 text-slate-700">
               {selectedText}
             </pre>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 7. PowerPoint (.pptx) Offline Slide Deck Preview
+ * ========================================================================== */
+interface HydratedPptxSlide extends ParsedPptxSlide {
+  imageUrls: string[];
+}
+
+function guessSlideImageMime(filePath: string): string {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.svg')) return 'image/svg+xml';
+  return 'application/octet-stream';
+}
+
+export function PptxPreview({
+  src,
+  fileName,
+  embedded = false,
+  isZh = true
+}: {
+  src: string;
+  fileName: string;
+  embedded?: boolean;
+  isZh?: boolean;
+}) {
+  const [slides, setSlides] = useState<HydratedPptxSlide[]>([]);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [showNotes, setShowNotes] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const createdUrls: string[] = [];
+    setLoading(true);
+    setError(null);
+    setActiveIdx(0);
+    const load = async () => {
+      try {
+        const res = await fetch(src);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = new Uint8Array(await res.arrayBuffer());
+        const { unzipSync } = await import('fflate');
+        const entries = unzipSync(buf);
+        const decoder = new TextDecoder('utf-8', { fatal: false });
+
+        const slideEntries = Object.keys(entries)
+          .map((p) => {
+            const m = p.match(/^ppt\/slides\/slide(\d+)\.xml$/i);
+            return m ? { path: p, num: Number(m[1]) } : null;
+          })
+          .filter((item): item is { path: string; num: number } => item !== null)
+          .sort((a, b) => a.num - b.num);
+
+        const parsedSlides: HydratedPptxSlide[] = slideEntries.map(({ path: slidePath, num }) => {
+          const slideXml = decoder.decode(entries[slidePath]);
+          const notesKey = `ppt/notesSlides/notesSlide${num}.xml`;
+          const notesXml = entries[notesKey] ? decoder.decode(entries[notesKey]) : undefined;
+          const base = parsePptxSlideXml(slideXml, num, notesXml);
+
+          const relsKey = `ppt/slides/_rels/slide${num}.xml.rels`;
+          const relsXml = entries[relsKey] ? decoder.decode(entries[relsKey]) : '';
+          const targetById = new Map<string, string>();
+          if (relsXml) {
+            const relRe = /<Relationship\b[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"/gi;
+            let rm: RegExpExecArray | null;
+            while ((rm = relRe.exec(relsXml)) !== null) {
+              if (rm[1] && rm[2]) targetById.set(rm[1], rm[2]);
+            }
+          }
+
+          const imageUrls: string[] = [];
+          for (const rid of base.imageRIds) {
+            const target = targetById.get(rid);
+            if (!target) continue;
+            const normalized = target.replace(/^(\.\.\/)+/, 'ppt/').replace(/^\/+/, '');
+            const mediaBytes = entries[normalized];
+            if (!mediaBytes) continue;
+            const copy = new Uint8Array(mediaBytes.byteLength);
+            copy.set(mediaBytes);
+            const url = URL.createObjectURL(
+              new Blob([copy], { type: guessSlideImageMime(normalized) })
+            );
+            createdUrls.push(url);
+            imageUrls.push(url);
+          }
+
+          return { ...base, imageUrls };
+        });
+
+        if (!cancelled) {
+          setSlides(parsedSlides);
+          setActiveIdx(0);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+      for (const u of createdUrls) URL.revokeObjectURL(u);
+    };
+  }, [src]);
+
+  if (loading) {
+    return (
+      <div className="flex h-full items-center justify-center gap-2 text-xs text-slate-400">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        <span>{isZh ? '正在解析幻灯片…' : 'Parsing slide deck…'}</span>
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="m-4 rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs text-rose-700">
+        {isZh ? `PPTX 预览失败：${error}` : `PPTX preview failed: ${error}`}
+      </div>
+    );
+  }
+  if (slides.length === 0) {
+    return (
+      <div className="flex h-full items-center justify-center p-6 text-xs text-slate-400">
+        {isZh ? '未在演示文稿中检测到幻灯片页面' : 'No slides found in presentation'}
+      </div>
+    );
+  }
+
+  const current = slides[Math.min(activeIdx, slides.length - 1)]!;
+
+  return (
+    <div
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') setActiveIdx((i) => Math.max(0, i - 1));
+        if (e.key === 'ArrowRight') setActiveIdx((i) => Math.min(slides.length - 1, i + 1));
+      }}
+      className="flex h-full min-h-0 flex-col bg-slate-50/70 outline-none"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-3 py-1.5 text-[11px]">
+        <div className="flex items-center gap-2">
+          {!embedded && (
+            <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-700">
+              <Presentation className="h-3 w-3" />
+              PPTX
+            </span>
+          )}
+          <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-slate-50 p-0.5">
+            <button
+              type="button"
+              disabled={activeIdx <= 0}
+              onClick={() => setActiveIdx((i) => Math.max(0, i - 1))}
+              className="rounded-md p-1 text-slate-600 transition hover:bg-white disabled:opacity-35"
+              title={isZh ? '上一页' : 'Previous slide'}
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+            <span className="px-2 font-mono text-[11px] font-medium tabular-nums text-slate-700">
+              {activeIdx + 1} / {slides.length}
+            </span>
+            <button
+              type="button"
+              disabled={activeIdx >= slides.length - 1}
+              onClick={() => setActiveIdx((i) => Math.min(slides.length - 1, i + 1))}
+              className="rounded-md p-1 text-slate-600 transition hover:bg-white disabled:opacity-35"
+              title={isZh ? '下一页' : 'Next slide'}
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="hidden max-w-[320px] items-center gap-1 overflow-x-auto sm:flex">
+            {slides.map((s, idx) => (
+              <button
+                key={s.index}
+                type="button"
+                onClick={() => setActiveIdx(idx)}
+                className={`h-5 min-w-[22px] rounded-md px-1.5 font-mono text-[10px] font-medium transition ${
+                  idx === activeIdx
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-100 text-slate-500 hover:bg-slate-200/80'
+                }`}
+              >
+                {idx + 1}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {current.notes && (
+            <button
+              type="button"
+              onClick={() => setShowNotes((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
+                showNotes
+                  ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                  : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <StickyNote className="h-3 w-3" />
+              <span>{isZh ? '演讲备注' : 'Notes'}</span>
+            </button>
+          )}
+          <a
+            href={src}
+            download={fileName}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:text-slate-900"
+          >
+            <Download className="h-3 w-3" />
+            <span>{isZh ? '下载' : 'Download'}</span>
+          </a>
+        </div>
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-start overflow-auto p-4">
+        <div className="flex w-full max-w-3xl flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-6 shadow-[0_6px_24px_-12px_rgba(15,23,42,0.12)] sm:min-h-[260px]">
+          <div className="space-y-3">
+            {current.title && (
+              <h3 className="border-b border-slate-100 pb-2.5 text-[16px] font-semibold tracking-tight text-slate-900">
+                {current.title}
+              </h3>
+            )}
+            {current.paragraphs.length > 0 && (
+              <ul className="space-y-1.5 pl-4 text-[13px] leading-relaxed text-slate-700 list-disc">
+                {current.paragraphs.map((line, idx) => (
+                  <li key={idx}>{line}</li>
+                ))}
+              </ul>
+            )}
+            {current.tables.map((table, tIdx) => (
+              <div key={tIdx} className="overflow-x-auto rounded-lg border border-slate-200/90">
+                <table className="w-full border-collapse text-left text-[11.5px]">
+                  <tbody>
+                    {table.map((row, rIdx) => (
+                      <tr key={rIdx} className={rIdx === 0 ? 'bg-slate-50 font-semibold text-slate-800' : 'border-t border-slate-100 text-slate-700'}>
+                        {row.map((cell, cIdx) => (
+                          <td key={cIdx} className="border-r border-slate-100 px-2.5 py-1.5 last:border-r-0">
+                            {cell}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+            {current.imageUrls.length > 0 && (
+              <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-2">
+                {current.imageUrls.map((url, idx) => (
+                  <img
+                    key={idx}
+                    src={url}
+                    alt={`Slide ${current.index} image ${idx + 1}`}
+                    className="max-h-56 w-full rounded-xl border border-slate-200/80 bg-slate-50 object-contain p-1"
+                  />
+                ))}
+              </div>
+            )}
+            {!current.title &&
+              current.paragraphs.length === 0 &&
+              current.tables.length === 0 &&
+              current.imageUrls.length === 0 && (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  {isZh ? '（此页无可读文本或图片内容）' : '(No extractable text or images on this slide)'}
+                </div>
+              )}
+          </div>
+          <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-2 font-mono text-[10.5px] text-slate-400">
+            <span className="truncate">{fileName}</span>
+            <span>Slide {current.index}</span>
+          </div>
+        </div>
+
+        {showNotes && current.notes && (
+          <div className="mt-3 w-full max-w-3xl rounded-xl border border-slate-200/90 bg-white px-4 py-3 text-xs leading-relaxed text-slate-600 shadow-2xs">
+            <div className="mb-1 font-semibold text-slate-700">
+              {isZh ? '演讲者备注' : 'Speaker Notes'}
+            </div>
+            <p className="whitespace-pre-wrap">{current.notes}</p>
           </div>
         )}
       </div>

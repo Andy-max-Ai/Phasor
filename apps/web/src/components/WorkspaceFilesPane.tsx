@@ -72,6 +72,7 @@ import {
   ExcelPreview,
   FontPreview,
   Model3DPreview,
+  PptxPreview,
   WordDocxPreview
 } from './previews/BinaryFilePreviews';
 import { JsxWidgetPreview } from './previews/JsxWidgetPreview';
@@ -465,7 +466,8 @@ export function WorkspaceFilesPane({
     refreshDiff,
     selectTask,
     insertTextIntoComposer,
-    setViewMode: setMainViewMode
+    setViewMode: setMainViewMode,
+    runsByTask
   } = usePhasorStore();
 
   const [viewMode, setViewMode] = useState<'explorer' | 'artifacts'>('explorer');
@@ -824,9 +826,16 @@ export function WorkspaceFilesPane({
   const activeFileKind = useMemo(() => classifyPreviewFileKind(activePath), [activePath]);
   const activeIsBinary = isBinaryPreviewKind(activeFileKind);
   const activeSupportsPreview = supportsRichPreviewTab(activeFileKind);
+  const mediaCacheVersion = useMemo(() => {
+    const taskRuns = task ? runsByTask[task.id] : undefined;
+    const lastEnded = taskRuns
+      ? [...taskRuns].reverse().find((r) => Boolean(r.endedAt))?.endedAt
+      : undefined;
+    return `${workspaceFiles.length}:${changedFiles.length}:${rawDiff.length}:${lastEnded ?? task?.updatedAt ?? ''}`;
+  }, [task, runsByTask, workspaceFiles.length, changedFiles.length, rawDiff.length]);
   const activeMediaUrl = useMemo(
-    () => (activePath && task ? buildRawMediaUrl(activePath, task.id) : ''),
-    [activePath, task]
+    () => (activePath && task ? buildRawMediaUrl(activePath, task.id, mediaCacheVersion) : ''),
+    [activePath, task, mediaCacheVersion]
   );
 
   const activeContent = activePath ? (contentCache[activePath] ?? '') : '';
@@ -2427,6 +2436,12 @@ export function WorkspaceFilesPane({
                   />
                 ) : activeFileKind === 'word' ? (
                   <WordDocxPreview
+                    src={activeMediaUrl}
+                    fileName={activePath.split('/').pop() ?? activePath}
+                    isZh={isZh}
+                  />
+                ) : activeFileKind === 'pptx' ? (
+                  <PptxPreview
                     src={activeMediaUrl}
                     fileName={activePath.split('/').pop() ?? activePath}
                     isZh={isZh}

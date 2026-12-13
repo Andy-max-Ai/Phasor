@@ -47,6 +47,7 @@ describe('file reference parsing & workspace normalization', () => {
     expect(isLikelyCodeFileRef('employees_mock.xlsx')).toBe(true);
     expect(isLikelyCodeFileRef('reports/q1.pdf')).toBe(true);
     expect(isLikelyCodeFileRef('spec.docx')).toBe(true);
+    expect(isLikelyCodeFileRef('roadmap.pptx')).toBe(true);
     expect(isLikelyCodeFileRef('data.csv')).toBe(true);
     expect(isLikelyCodeFileRef('npm run build')).toBe(false);
     expect(splitDirAndLeaf('apps/web/src/App.tsx')).toEqual({

@@ -28,16 +28,24 @@ export function PersonalBotTab() {
   const { settings, agents, botState, saveSettings, toggleBot, setShowBotDock, closeSettings } =
     usePhasorStore();
   const { t } = useI18n();
-  const [draft, setDraft] = useState<BotSettings>(settings.bot);
+  const [draft, setRawDraft] = useState<BotSettings>(settings.bot);
+  const [isDirty, setIsDirty] = useState(false);
   const [lanInfo, setLanInfo] = useState<LanAccessInfo | null>(null);
   const [tgTestResult, setTgTestResult] = useState('');
   const [feishuTestResult, setFeishuTestResult] = useState('');
   const [copied, setCopied] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
 
+  const setDraft: typeof setRawDraft = (updater) => {
+    setIsDirty(true);
+    setRawDraft(updater);
+  };
+
   useEffect(() => {
-    setDraft(settings.bot);
-  }, [settings.bot]);
+    if (!isDirty) {
+      setRawDraft(settings.bot);
+    }
+  }, [settings.bot, isDirty]);
 
   useEffect(() => {
     void api.getChannelsInfo().then(setLanInfo).catch(() => {});
@@ -51,6 +59,7 @@ export function PersonalBotTab() {
 
   const handleSave = async () => {
     await saveSettings({ bot: draft });
+    setIsDirty(false);
     setSavedToast(true);
     setTimeout(() => setSavedToast(false), 1800);
   };

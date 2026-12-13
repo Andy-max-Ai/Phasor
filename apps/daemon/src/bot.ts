@@ -1249,19 +1249,35 @@ export class PhasorBotController {
         }
       });
     } catch {
-      this.busy = false;
-      this.activeChatController = null;
+      if (this.activeChatController === controller) {
+        this.busy = false;
+        this.activeChatController = null;
+      }
       this.emitStatus();
+      if (controller.signal.aborted) {
+        if (!accumulated.trim()) {
+          this.store.deleteBotMessage(assistantMsg.id);
+          return null;
+        }
+        const cancelledMsg: BotMessage = {
+          ...assistantMsg,
+          content: `${accumulated.trim()}\n\n*(已中止)*`,
+          streaming: false
+        };
+        this.store.upsertBotMessage(cancelledMsg);
+        this.broadcast({ event: 'bot.message', payload: cancelledMsg });
+        return cancelledMsg;
+      }
       // Remove empty placeholder so native orchestrator can respond cleanly
       if (!accumulated.trim()) {
-        const clean = this.store.listBotMessages().filter((m) => m.id !== assistantMsg.id);
-        this.store.clearBotMessages();
-        for (const m of clean) this.store.upsertBotMessage(m);
+        this.store.deleteBotMessage(assistantMsg.id);
         return null;
       }
     } finally {
-      this.busy = false;
-      this.activeChatController = null;
+      if (this.activeChatController === controller) {
+        this.busy = false;
+        this.activeChatController = null;
+      }
     }
 
     const { cleanText, directives } = this.extractActionDirectives(accumulated);
@@ -1833,7 +1849,8 @@ export class PhasorBotController {
     body: Record<string, unknown>,
     opts?: { requireVerificationToken?: boolean }
   ): Promise<Record<string, unknown>> {
-    const im = this.store.getSettings().bot.im;
+    const botCfg = this.store.getSettings().bot;
+    const im = botCfg.im;
     const expectedToken = im.feishuVerificationToken.trim();
     const header = body.header as { event_id?: string; event_type?: string; token?: string } | undefined;
     const bodyToken = typeof body.token === 'string' ? body.token : '';
@@ -1853,6 +1870,10 @@ export class PhasorBotController {
     const challenge = body.challenge;
     if (typeof challenge === 'string') {
       return { challenge };
+    }
+
+    if (!botCfg.enabled || !im.feishuEnabled) {
+      return { ok: true };
     }
 
     // Handle Feishu Interactive Approval Card button clicks (v2 card.action.trigger or legacy action.value)

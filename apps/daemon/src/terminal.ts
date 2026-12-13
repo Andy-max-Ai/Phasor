@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { killChildProcessTree } from '@phasor/adapters';
 import type { TerminalHostStatus } from '@phasor/protocol';
 import type { WebSocket } from 'ws';
 
@@ -123,9 +124,17 @@ export class TerminalManager {
       });
 
       proc.on('exit', () => {
+        try {
+          rl.close();
+        } catch {
+          // Ignore readline close error
+        }
         if (this.hostProc === proc) {
           this.hostProc = null;
           this.hostPid = null;
+          for (const s of this.sessions.values()) {
+            s.remotePid = null;
+          }
         }
       });
 
@@ -277,12 +286,8 @@ export class TerminalManager {
           if (host) {
             host.stdin.write(`${JSON.stringify({ op: 'kill', taskId: session.sessionKey })}\n`);
             session.remotePid = null;
-          } else {
-            try {
-              session.child?.kill('SIGTERM');
-            } catch {
-              // Ignore kill error
-            }
+          } else if (session.child) {
+            killChildProcessTree(session.child);
           }
           session.buffer = [];
           this.spawnShell(session);
@@ -309,10 +314,8 @@ export class TerminalManager {
         // Ignore write error
       }
     }
-    try {
-      session.child?.kill('SIGTERM');
-    } catch {
-      // Ignore kill error
+    if (session.child) {
+      killChildProcessTree(session.child);
     }
     for (const client of session.clients) {
       try {
@@ -348,11 +351,7 @@ export class TerminalManager {
       this.closeSession(sessionKey);
     }
     if (this.hostProc) {
-      try {
-        this.hostProc.kill('SIGTERM');
-      } catch {
-        // Ignore kill error
-      }
+      killChildProcessTree(this.hostProc);
       this.hostProc = null;
       this.hostPid = null;
     }

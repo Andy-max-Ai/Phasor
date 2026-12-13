@@ -9,6 +9,7 @@ import {
   CreateSkillInputSchema,
   CustomAcpAgentConfigSchema,
   HeartbeatJobSchema,
+  type PhasorSettings,
   PhasorSettingsSchema,
   RegisterMobileDeviceInputSchema,
   SshHostProfileSchema,
@@ -286,12 +287,40 @@ export function registerSystemRoutes(
   });
 
   app.patch('/api/settings', async (c) => {
-    const body = await c.req.json();
-    const parsed = PhasorSettingsSchema.partial().safeParse(body);
+    const body = (await c.req.json()) as unknown;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return c.json({ error: 'Settings patch must be a JSON object' }, 400);
+    }
+    const isPlainObj = (v: unknown): v is Record<string, unknown> =>
+      Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+    const deepMergeSection = (
+      base: Record<string, unknown>,
+      patch: Record<string, unknown>
+    ): Record<string, unknown> => {
+      const out: Record<string, unknown> = { ...base };
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined) continue;
+        if (isPlainObj(v) && isPlainObj(out[k])) {
+          out[k] = deepMergeSection(out[k] as Record<string, unknown>, v);
+        } else {
+          out[k] = v;
+        }
+      }
+      return out;
+    };
+    const currentSanitized = runtime.getSanitizedSettings() as unknown as Record<string, unknown>;
+    const mergedCandidate = deepMergeSection(currentSanitized, body as Record<string, unknown>);
+    const parsed = PhasorSettingsSchema.safeParse(mergedCandidate);
     if (!parsed.success) {
       return c.json({ error: parsed.error.flatten() }, 400);
     }
-    const updated = runtime.updateSettings(parsed.data);
+    const patchedSections: Record<string, unknown> = {};
+    for (const key of Object.keys(body as Record<string, unknown>)) {
+      if (key in parsed.data) {
+        patchedSections[key] = (parsed.data as Record<string, unknown>)[key];
+      }
+    }
+    const updated = runtime.updateSettings(patchedSections as Partial<PhasorSettings>);
     return c.json({
       settings: updated,
       systemProxy: runtime.getSystemProxyInfo().systemProxy

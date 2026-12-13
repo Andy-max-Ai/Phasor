@@ -1,5 +1,8 @@
+import os from 'node:os';
+import path from 'node:path';
 import type { ReasoningEffort } from '@phasor/protocol';
 import { getCachedAgents } from './discovery.js';
+import { activateAntigravityCredentialsFromSlot } from './lifecycle.js';
 import { isRateLimitText, spawnLineStream } from './process-helper.js';
 import { runAcpSession } from './transports/acp.js';
 import type { AdapterRunContext, AgentAdapter } from './types.js';
@@ -149,8 +152,12 @@ export const antigravityAdapter: AgentAdapter = {
     // Never spawn agy when discovery already knows it is signed out: native print mode
     // would launch an interactive OAuth browser window on every attempt.
     const cachedAgy = getCachedAgents()?.find((a) => a.id === 'antigravity');
-    if (cachedAgy?.authStatus === 'unauthenticated') {
+    if (cachedAgy?.authStatus === 'unauthenticated' && !ctx.envOverrides.PHASOR_AGY_SLOT_DIR) {
       throw new AntigravityAuthRequiredError();
+    }
+    if (ctx.envOverrides.PHASOR_AGY_SLOT_DIR) {
+      const dataDir = process.env.PHASOR_DATA_DIR || path.join(os.homedir(), '.phasor');
+      activateAntigravityCredentialsFromSlot(dataDir, ctx.envOverrides.PHASOR_AGY_SLOT_DIR);
     }
     const effectiveModel = resolveAntigravityCliModel(ctx.model, ctx.reasoningEffort);
     const baseModel = ctx.model ? (LEGACY_MODEL_MAP[ctx.model] ?? ctx.model) : 'gemini-4-neon';

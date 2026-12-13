@@ -194,6 +194,7 @@ export class FeishuLongConnectionClient {
   private connected = false;
   private backoffMs = 2000;
   private serviceId = 0;
+  private connectEpoch = 0;
 
   constructor(opts: FeishuLongConnectionOptions) {
     this.opts = opts;
@@ -204,11 +205,26 @@ export class FeishuLongConnectionClient {
   }
 
   start(): void {
+    this.connectEpoch += 1;
     this.stopped = false;
-    void this.connectOnce();
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws) {
+      const old = this.ws;
+      this.ws = null;
+      try {
+        old.close();
+      } catch {
+        // Ignore close error
+      }
+    }
+    void this.connectOnce(this.connectEpoch);
   }
 
   stop(): void {
+    this.connectEpoch += 1;
     this.stopped = true;
     this.setConnected(false);
     if (this.pingTimer) {
@@ -220,12 +236,13 @@ export class FeishuLongConnectionClient {
       this.reconnectTimer = null;
     }
     if (this.ws) {
+      const old = this.ws;
+      this.ws = null;
       try {
-        this.ws.close();
+        old.close();
       } catch {
         // Ignore close error
       }
-      this.ws = null;
     }
   }
 
@@ -236,18 +253,19 @@ export class FeishuLongConnectionClient {
     }
   }
 
-  private scheduleReconnect(): void {
-    if (this.stopped) return;
+  private scheduleReconnect(epoch: number): void {
+    if (this.stopped || epoch !== this.connectEpoch) return;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     const delay = this.backoffMs;
     this.backoffMs = Math.min(30_000, this.backoffMs * 2);
     this.reconnectTimer = setTimeout(() => {
-      void this.connectOnce();
+      this.reconnectTimer = null;
+      void this.connectOnce(epoch);
     }, delay);
   }
 
-  private async connectOnce(): Promise<void> {
-    if (this.stopped) return;
+  private async connectOnce(epoch: number): Promise<void> {
+    if (this.stopped || epoch !== this.connectEpoch) return;
     try {
       const endpointRes = await fetch('https://open.feishu.cn/callback/ws/endpoint', {
         method: 'POST',
@@ -281,18 +299,26 @@ export class FeishuLongConnectionClient {
       this.serviceId = Number(parsedUrl.searchParams.get('service_id') ?? 0) || 0;
       const pingIntervalSec = Math.max(15, endpointJson.data?.ClientConfig?.PingInterval ?? 120);
 
-      if (this.stopped) return;
+      if (this.stopped || epoch !== this.connectEpoch) return;
       const ws = new WebSocket(wsUrl);
       this.ws = ws;
 
       ws.on('open', () => {
+        if (this.stopped || epoch !== this.connectEpoch || this.ws !== ws) {
+          try {
+            ws.close();
+          } catch {
+            // Ignore
+          }
+          return;
+        }
         this.backoffMs = 2000;
         this.setConnected(true);
         this.opts.onLog?.('info', 'Feishu WebSocket long connection established');
 
         if (this.pingTimer) clearInterval(this.pingTimer);
         this.pingTimer = setInterval(() => {
-          if (this.ws?.readyState === WebSocket.OPEN) {
+          if (this.ws === ws && ws.readyState === WebSocket.OPEN) {
             const pingFrame = encodeFeishuFrame({
               seqId: 0n,
               logId: 0n,
@@ -300,12 +326,13 @@ export class FeishuLongConnectionClient {
               method: 0,
               headers: [{ key: 'type', value: 'ping' }]
             });
-            this.ws.send(pingFrame);
+            ws.send(pingFrame);
           }
         }, pingIntervalSec * 1000);
       });
 
       ws.on('message', (raw) => {
+        if (this.stopped || epoch !== this.connectEpoch || this.ws !== ws) return;
         const bytes =
           raw instanceof Uint8Array
             ? raw
@@ -316,22 +343,26 @@ export class FeishuLongConnectionClient {
       });
 
       ws.on('close', () => {
+        if (this.ws !== ws || epoch !== this.connectEpoch) return;
+        this.ws = null;
         this.setConnected(false);
         if (this.pingTimer) {
           clearInterval(this.pingTimer);
           this.pingTimer = null;
         }
-        this.scheduleReconnect();
+        this.scheduleReconnect(epoch);
       });
 
       ws.on('error', (err) => {
+        if (this.ws !== ws || epoch !== this.connectEpoch) return;
         this.opts.onLog?.('warn', `Feishu WebSocket error: ${err.message}`);
       });
     } catch (err) {
+      if (this.stopped || epoch !== this.connectEpoch) return;
       const message = err instanceof Error ? err.message : String(err);
       this.opts.onLog?.('warn', `Feishu long connection retry scheduled: ${message}`);
       this.setConnected(false);
-      this.scheduleReconnect();
+      this.scheduleReconnect(epoch);
     }
   }
 

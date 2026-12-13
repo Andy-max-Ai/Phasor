@@ -91,6 +91,62 @@ function encryptSecretsForDisk(state: PersistedState, vault: LocalSecretVault): 
       braveApiKey: vault.encrypt(cloned.settings.webSearch.braveApiKey ?? '')
     };
   }
+  if (cloned.settings.engines) {
+    for (const key of Object.keys(cloned.settings.engines)) {
+      const eng = cloned.settings.engines[key];
+      if (!eng) continue;
+      cloned.settings.engines[key] = {
+        ...eng,
+        apiKey: vault.encrypt(eng.apiKey ?? ''),
+        providers: (eng.providers ?? []).map((p) => ({
+          ...p,
+          apiKey: vault.encrypt(p.apiKey ?? '')
+        }))
+      };
+    }
+  }
+  if (cloned.settings.remote?.relay) {
+    cloned.settings.remote = {
+      ...cloned.settings.remote,
+      relay: {
+        ...cloned.settings.remote.relay,
+        sharedSecret: vault.encrypt(cloned.settings.remote.relay.sharedSecret ?? '')
+      }
+    };
+  }
+  if (cloned.settings.voice) {
+    cloned.settings.voice = {
+      ...cloned.settings.voice,
+      customSttApiKey: vault.encrypt(cloned.settings.voice.customSttApiKey ?? '')
+    };
+  }
+  if (Array.isArray(cloned.settings.taskPlugins)) {
+    cloned.settings.taskPlugins = cloned.settings.taskPlugins.map((pl) => ({
+      ...pl,
+      config: vault.encryptRecord(pl.config ?? {})
+    }));
+  }
+  if (Array.isArray(cloned.settings.customAcpAgents)) {
+    cloned.settings.customAcpAgents = cloned.settings.customAcpAgents.map((agent) => ({
+      ...agent,
+      env: vault.encryptRecord(agent.env ?? {})
+    }));
+  }
+  if (Array.isArray(cloned.botProfiles)) {
+    cloned.botProfiles = cloned.botProfiles.map((bp) =>
+      bp.im
+        ? {
+            ...bp,
+            im: {
+              ...bp.im,
+              telegramBotToken: vault.encrypt(bp.im.telegramBotToken ?? ''),
+              feishuAppSecret: vault.encrypt(bp.im.feishuAppSecret ?? ''),
+              feishuVerificationToken: vault.encrypt(bp.im.feishuVerificationToken ?? '')
+            }
+          }
+        : bp
+    );
+  }
   return cloned;
 }
 
@@ -127,6 +183,62 @@ function decryptSecretsFromDisk(state: PersistedState, vault: LocalSecretVault):
       bochaApiKey: vault.decrypt(state.settings.webSearch.bochaApiKey ?? ''),
       braveApiKey: vault.decrypt(state.settings.webSearch.braveApiKey ?? '')
     };
+  }
+  if (state.settings.engines) {
+    for (const key of Object.keys(state.settings.engines)) {
+      const eng = state.settings.engines[key];
+      if (!eng) continue;
+      state.settings.engines[key] = {
+        ...eng,
+        apiKey: vault.decrypt(eng.apiKey ?? ''),
+        providers: (eng.providers ?? []).map((p) => ({
+          ...p,
+          apiKey: vault.decrypt(p.apiKey ?? '')
+        }))
+      };
+    }
+  }
+  if (state.settings.remote?.relay) {
+    state.settings.remote = {
+      ...state.settings.remote,
+      relay: {
+        ...state.settings.remote.relay,
+        sharedSecret: vault.decrypt(state.settings.remote.relay.sharedSecret ?? '')
+      }
+    };
+  }
+  if (state.settings.voice) {
+    state.settings.voice = {
+      ...state.settings.voice,
+      customSttApiKey: vault.decrypt(state.settings.voice.customSttApiKey ?? '')
+    };
+  }
+  if (Array.isArray(state.settings.taskPlugins)) {
+    state.settings.taskPlugins = state.settings.taskPlugins.map((pl) => ({
+      ...pl,
+      config: vault.decryptRecord(pl.config ?? {})
+    }));
+  }
+  if (Array.isArray(state.settings.customAcpAgents)) {
+    state.settings.customAcpAgents = state.settings.customAcpAgents.map((agent) => ({
+      ...agent,
+      env: vault.decryptRecord(agent.env ?? {})
+    }));
+  }
+  if (Array.isArray(state.botProfiles)) {
+    state.botProfiles = state.botProfiles.map((bp) =>
+      bp.im
+        ? {
+            ...bp,
+            im: {
+              ...bp.im,
+              telegramBotToken: vault.decrypt(bp.im.telegramBotToken ?? ''),
+              feishuAppSecret: vault.decrypt(bp.im.feishuAppSecret ?? ''),
+              feishuVerificationToken: vault.decrypt(bp.im.feishuVerificationToken ?? '')
+            }
+          }
+        : bp
+    );
   }
   return state;
 }
@@ -922,6 +1034,16 @@ export class PhasorStore {
     }
     this.save();
     return msg;
+  }
+
+  deleteBotMessage(id: string): boolean {
+    const before = this.state.botMessages.length;
+    this.state.botMessages = this.state.botMessages.filter((m) => m.id !== id);
+    if (this.state.botMessages.length !== before) {
+      this.save();
+      return true;
+    }
+    return false;
   }
 
   clearBotMessages(channelKind?: 'direct' | 'group', channelId?: string): void {

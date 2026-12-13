@@ -350,9 +350,31 @@ export class ResourceMonitorService {
       );
     }
 
-    process.kill(pid, 'SIGTERM');
+    if (process.platform === 'win32') {
+      try {
+        const killer = spawn('taskkill.exe', ['/PID', String(pid), '/T', '/F'], {
+          windowsHide: true,
+          stdio: 'ignore'
+        });
+        killer.on('error', () => {});
+        killer.unref();
+      } catch {
+        // Fallback to single-PID kill below
+        try {
+          process.kill(pid, 'SIGTERM');
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException)?.code !== 'ESRCH') throw err;
+        }
+      }
+    } else {
+      try {
+        process.kill(pid, 'SIGTERM');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== 'ESRCH') throw err;
+      }
+    }
     this.ctx.onLog?.('warn', `Terminated tracked subprocess PID ${pid}`);
-    return { ok: true, pid, detail: `Sent SIGTERM to PID ${pid}` };
+    return { ok: true, pid, detail: `Terminated PID ${pid}` };
   }
 
   private startNativeCollector(binPath: string, intervalMs: number): void {

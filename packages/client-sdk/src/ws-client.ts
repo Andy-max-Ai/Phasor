@@ -98,6 +98,19 @@ export class PhasorWsClient {
 
   start(): void {
     this.closed = false;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws) {
+      const stale = this.ws;
+      this.ws = null;
+      try {
+        stale.close();
+      } catch {
+        // Ignore stale close error
+      }
+    }
     this.openSocket();
   }
 
@@ -167,9 +180,8 @@ export class PhasorWsClient {
     };
 
     socket.onclose = () => {
-      if (this.ws === socket) {
-        this.ws = null;
-      }
+      if (this.ws !== socket) return;
+      this.ws = null;
       if (this.closed) {
         this.setStatus('disconnected');
         return;
@@ -179,6 +191,7 @@ export class PhasorWsClient {
     };
 
     socket.onerror = () => {
+      if (this.ws !== socket) return;
       try {
         socket.close();
       } catch {
@@ -187,17 +200,22 @@ export class PhasorWsClient {
     };
 
     socket.onmessage = (ev) => {
-      if (this.closed) return;
+      if (this.closed || this.ws !== socket) return;
+      let parsed: WsEvent;
       try {
         const raw = typeof ev.data === 'string' ? ev.data : String(ev.data ?? '');
-        const parsed = JSON.parse(raw) as WsEvent;
-        this.eventsReceived += 1;
-        this.lastEventAt = Date.now();
-        for (const listener of this.eventListeners) {
-          listener(parsed);
-        }
+        parsed = JSON.parse(raw) as WsEvent;
       } catch {
-        // Ignore malformed event payloads
+        return;
+      }
+      this.eventsReceived += 1;
+      this.lastEventAt = Date.now();
+      for (const listener of this.eventListeners) {
+        try {
+          listener(parsed);
+        } catch {
+          // Isolate listener errors so remaining subscribers still receive events
+        }
       }
     };
   }

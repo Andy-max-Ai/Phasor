@@ -17,6 +17,7 @@ import { probeApiBalance } from './balance-probe.js';
 import {
   buildSubprocessEnv,
   clearResolvedBinaryCache,
+  killChildProcessTree,
   resolveCommand,
   resolveSpawnTarget
 } from './process-helper.js';
@@ -120,7 +121,7 @@ function runQuickCommand(
       if (settled) return;
       settled = true;
       try {
-        child.kill('SIGTERM');
+        killChildProcessTree(child);
       } catch {
         // Ignore kill error
       }
@@ -214,7 +215,7 @@ async function probeCodex(
       settled = true;
       clearTimeout(timer);
       try {
-        child.kill('SIGTERM');
+        killChildProcessTree(child);
       } catch {
         // Ignore kill error
       }
@@ -423,7 +424,7 @@ async function probeOpenCode(
         settled = true;
         clearTimeout(timer);
         try {
-          child.kill('SIGTERM');
+          killChildProcessTree(child);
         } catch {
           // Ignore kill error
         }
@@ -1354,7 +1355,7 @@ async function probeGemini(
       settled = true;
       clearTimeout(timer);
       try {
-        child.kill('SIGTERM');
+        killChildProcessTree(child);
       } catch {
         // Ignore kill error
       }
@@ -1681,7 +1682,7 @@ async function probeCodeBuddy(
       settled = true;
       clearTimeout(timer);
       try {
-        child.kill('SIGTERM');
+        killChildProcessTree(child);
       } catch {
         // Ignore kill error
       }

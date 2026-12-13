@@ -309,6 +309,14 @@ function loadOrCreateOsProtectedMasterKey(): string | undefined {
     }
     const encrypted = safeStorage.encryptString(keyHex);
     fs.writeFileSync(encPath, encrypted, { mode: 0o600 });
+    // Verify round-trip decryption before removing legacy plaintext key file
+    if (safeStorage.decryptString(fs.readFileSync(encPath)).trim() === keyHex && fs.existsSync(legacyPath)) {
+      try {
+        fs.unlinkSync(legacyPath);
+      } catch {
+        // Ignore legacy key removal failure
+      }
+    }
     osKeychainActive = true;
     return keyHex;
   } catch {

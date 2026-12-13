@@ -1197,6 +1197,7 @@ async function executeToolCall(
       });
       const answerRes = await runtime.requestUserQuestion({
         taskId,
+        runId: ctx?.runId ?? null,
         title: typeof args.title === 'string' ? args.title : undefined,
         questions: normalized
       });

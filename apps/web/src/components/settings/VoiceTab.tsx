@@ -45,6 +45,18 @@ export function VoiceTab() {
     };
   }, []);
 
+  const [customSttUrlDraft, setCustomSttUrlDraft] = useState(voice.customSttUrl);
+  const [customSttApiKeyDraft, setCustomSttApiKeyDraft] = useState('');
+  const [sttModelDraft, setSttModelDraft] = useState(voice.sttModel);
+
+  useEffect(() => {
+    setCustomSttUrlDraft(voice.customSttUrl);
+  }, [voice.customSttUrl]);
+
+  useEffect(() => {
+    setSttModelDraft(voice.sttModel);
+  }, [voice.sttModel]);
+
   const updateVoice = (patch: Partial<VoiceSettings>) => {
     void saveSettings({
       voice: { ...voice, ...patch }
@@ -357,8 +369,13 @@ export function VoiceTab() {
               </span>
               <input
                 type="text"
-                value={voice.customSttUrl}
-                onChange={(e) => updateVoice({ customSttUrl: e.target.value })}
+                value={customSttUrlDraft}
+                onChange={(e) => setCustomSttUrlDraft(e.target.value)}
+                onBlur={() => {
+                  if (customSttUrlDraft !== voice.customSttUrl) {
+                    updateVoice({ customSttUrl: customSttUrlDraft });
+                  }
+                }}
                 placeholder="http://127.0.0.1:8080/v1"
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-sky-400"
               />
@@ -367,8 +384,15 @@ export function VoiceTab() {
               <span className="text-[11px] font-medium text-slate-600">API Key</span>
               <input
                 type="password"
-                value={voice.customSttApiKey}
-                onChange={(e) => updateVoice({ customSttApiKey: e.target.value })}
+                value={customSttApiKeyDraft}
+                onChange={(e) => setCustomSttApiKeyDraft(e.target.value)}
+                onBlur={() => {
+                  const trimmed = customSttApiKeyDraft.trim();
+                  if (trimmed) {
+                    setCustomSttApiKeyDraft('');
+                    updateVoice({ customSttApiKey: trimmed });
+                  }
+                }}
                 placeholder={voice.hasCustomSttApiKey ? '••••••••' : 'Optional for local server'}
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-sky-400"
               />
@@ -379,8 +403,13 @@ export function VoiceTab() {
               </span>
               <input
                 type="text"
-                value={voice.sttModel}
-                onChange={(e) => updateVoice({ sttModel: e.target.value })}
+                value={sttModelDraft}
+                onChange={(e) => setSttModelDraft(e.target.value)}
+                onBlur={() => {
+                  if (sttModelDraft !== voice.sttModel) {
+                    updateVoice({ sttModel: sttModelDraft });
+                  }
+                }}
                 placeholder="whisper-1"
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-sky-400"
               />

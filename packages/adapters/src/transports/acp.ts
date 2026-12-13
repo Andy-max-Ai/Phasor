@@ -52,7 +52,10 @@ interface PooledAcpSession {
 const acpSessionPool = new Map<string, PooledAcpSession>();
 
 function hashEnvOverrides(env: Record<string, string>): string {
-  const entries = Object.entries(env).sort(([a], [b]) => a.localeCompare(b));
+  // Exclude ephemeral per-turn PHASOR_RUN_ID so warm ACP sessions are reused across turns
+  const entries = Object.entries(env)
+    .filter(([k]) => k !== 'PHASOR_RUN_ID')
+    .sort(([a], [b]) => a.localeCompare(b));
   if (entries.length === 0) return 'default';
   return crypto.createHash('sha1').update(JSON.stringify(entries)).digest('hex').slice(0, 10);
 }
@@ -78,10 +81,13 @@ function extractPermissionArgsKey(args: string[]): string {
   return flags.sort().join('|');
 }
 
-function evictPooledSession(key: string): void {
-  const entry = acpSessionPool.get(key);
+function evictPooledSession(key: string, expectedEntry?: PooledAcpSession): void {
+  const current = acpSessionPool.get(key);
+  const entry = expectedEntry ?? current;
   if (!entry) return;
-  acpSessionPool.delete(key);
+  if (!expectedEntry || current === expectedEntry) {
+    acpSessionPool.delete(key);
+  }
   if (entry.idleTimer) {
     clearTimeout(entry.idleTimer);
     entry.idleTimer = null;
@@ -819,18 +825,19 @@ export async function runAcpSession(options: AcpRunOptions): Promise<void> {
   };
   entry.activeTurn = turn;
 
+  const turnEntry = entry;
   let shouldEvict = false;
   const onAbort = () => {
     shouldEvict = true;
     try {
-      if (entry?.sessionId) {
-        entry.sendMessage({ method: 'session/cancel', params: { sessionId: entry.sessionId } });
+      if (turnEntry?.sessionId) {
+        turnEntry.sendMessage({ method: 'session/cancel', params: { sessionId: turnEntry.sessionId } });
       }
       setTimeout(() => {
-        evictPooledSession(poolKey);
+        evictPooledSession(poolKey, turnEntry);
       }, 250).unref?.();
     } catch {
-      evictPooledSession(poolKey);
+      evictPooledSession(poolKey, turnEntry);
     }
   };
   ctx.signal.addEventListener('abort', onAbort, { once: true });

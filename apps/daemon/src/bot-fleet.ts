@@ -173,9 +173,10 @@ export class BotFleetService {
   }
 
   private async tickAutomations(): Promise<void> {
+    if (!this.store.getSettings().bot.enabled) return;
     const now = Date.now();
     for (const bot of this.store.listBotProfiles()) {
-      if (bot.archived || bot.bootstrapState !== 'ready') continue;
+      if (bot.archived || !bot.enabled || bot.bootstrapState !== 'ready') continue;
       for (const rule of bot.automations) {
         if (!rule.enabled || !rule.intervalSec) continue;
         const last = rule.lastRunAt ? Date.parse(rule.lastRunAt) : 0;
@@ -186,12 +187,26 @@ export class BotFleetService {
     }
   }
 
+  private sanitizeProfile(profile: BotProfile): BotProfile {
+    if (!profile.im) return profile;
+    return {
+      ...profile,
+      im: {
+        ...profile.im,
+        telegramBotToken: profile.im.telegramBotToken ? '••••••••' : '',
+        feishuAppSecret: profile.im.feishuAppSecret ? '••••••••' : '',
+        feishuVerificationToken: profile.im.feishuVerificationToken ? '••••••••' : ''
+      }
+    };
+  }
+
   listProfiles(): BotProfile[] {
-    return this.store.listBotProfiles();
+    return this.store.listBotProfiles().map((p) => this.sanitizeProfile(p));
   }
 
   getProfile(id: string): BotProfile | undefined {
-    return this.store.getBotProfile(id);
+    const p = this.store.getBotProfile(id);
+    return p ? this.sanitizeProfile(p) : undefined;
   }
 
   createProfile(input: CreateBotProfileInput): BotProfile {
@@ -286,15 +301,35 @@ export class BotFleetService {
       ...(patch.connectors !== undefined ? { connectors: patch.connectors } : {}),
       ...(patch.notifications ? { notifications: { ...cur.notifications, ...patch.notifications } } : {}),
       ...(patch.automations !== undefined ? { automations: patch.automations } : {}),
-      ...(patch.im ? { im: { ...cur.im, ...patch.im } } : {}),
+      ...(patch.im
+        ? {
+            im: {
+              ...cur.im,
+              ...patch.im,
+              telegramBotToken:
+                patch.im.telegramBotToken === '••••••••'
+                  ? (cur.im?.telegramBotToken ?? '')
+                  : (patch.im.telegramBotToken ?? cur.im?.telegramBotToken ?? ''),
+              feishuAppSecret:
+                patch.im.feishuAppSecret === '••••••••'
+                  ? (cur.im?.feishuAppSecret ?? '')
+                  : (patch.im.feishuAppSecret ?? cur.im?.feishuAppSecret ?? ''),
+              feishuVerificationToken:
+                patch.im.feishuVerificationToken === '••••••••'
+                  ? (cur.im?.feishuVerificationToken ?? '')
+                  : (patch.im.feishuVerificationToken ?? cur.im?.feishuVerificationToken ?? '')
+            }
+          }
+        : {}),
       ...(patch.archived !== undefined ? { archived: patch.archived } : {}),
       updatedAt: new Date().toISOString()
     };
 
     this.store.upsertBotProfile(updated);
-    this.broadcast({ event: 'bot.profile.updated', payload: updated });
+    const sanitized = this.sanitizeProfile(updated);
+    this.broadcast({ event: 'bot.profile.updated', payload: sanitized });
     this.onStatusChanged();
-    return updated;
+    return sanitized;
   }
 
   deleteProfile(id: string): boolean {
@@ -1025,6 +1060,8 @@ export class BotFleetService {
           envOverrides = { ...engineEnv, ...(quotaProfile?.envOverrides ?? {}) };
         }
 
+        const sessionKey = `${opts.channelKind}:${opts.channelId}`;
+        const existingSessionId = bot.sessionIds?.[sessionKey] ?? null;
         await adapter.run({
           cwd: bot.workspaceDir,
           prompt: opts.prompt,
@@ -1032,6 +1069,7 @@ export class BotFleetService {
           providerConfig,
           signal: controller.signal,
           model: effectiveModel,
+          resumeSessionId: existingSessionId,
           executionMode: 'plan',
           reasoningEffort: bot.reasoningEffort,
           preferredTransport: bot.preferredTransport,
@@ -1124,9 +1162,7 @@ export class BotFleetService {
 
     // Silent protocol check for group chat
     if (opts.channelKind === 'group' && SILENT_TAG.test(accumulated)) {
-      const remaining = this.store.listBotMessages().filter((m) => m.id !== placeholder.id);
-      this.store.clearBotMessages();
-      for (const m of remaining) this.store.upsertBotMessage(m);
+      this.store.deleteBotMessage(placeholder.id);
       this.upsertWorkItem({ ...workItem, status: 'done', detail: '已阅静默', updatedAt: new Date().toISOString() });
       this.onStatusChanged();
       return { ok: true, message: null };

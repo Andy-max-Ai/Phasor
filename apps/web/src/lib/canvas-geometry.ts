@@ -145,3 +145,37 @@ export function filterCanvasQuickJumpItems(
     .sort((a, b) => b.score - a.score)
     .map((entry) => entry.item);
 }
+
+export interface ViewportRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+export function isRectCenteredInViewport(
+  cardRect: ViewportRect,
+  paneRect: ViewportRect
+): boolean {
+  if (paneRect.width <= 0 || paneRect.height <= 0) return false;
+  const margin = 12;
+  const fullyVisible =
+    cardRect.left >= paneRect.left + margin &&
+    cardRect.right <= paneRect.right - margin &&
+    cardRect.top >= paneRect.top + margin &&
+    cardRect.bottom <= paneRect.bottom - margin;
+  if (!fullyVisible) return false;
+
+  const cardCx = cardRect.left + cardRect.width / 2;
+  const cardCy = cardRect.top + cardRect.height / 2;
+  const paneCx = paneRect.left + paneRect.width / 2;
+  const paneCy = paneRect.top + paneRect.height / 2;
+  const nearCenter =
+    Math.abs(cardCx - paneCx) <= Math.min(56, paneRect.width * 0.06) &&
+    Math.abs(cardCy - paneCy) <= Math.min(56, paneRect.height * 0.06);
+  const comfortableScale =
+    cardRect.width >= paneRect.width * 0.4 || cardRect.height >= paneRect.height * 0.5;
+  return nearCenter && comfortableScale;
+}

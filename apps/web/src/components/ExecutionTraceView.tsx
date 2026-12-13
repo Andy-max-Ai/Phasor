@@ -1417,23 +1417,31 @@ export function ExecutionTraceView({
             (p) => !p.resultNode && String(p.callNode.meta?.toolCallId ?? '').trim() === callId
           );
           if (existingPending) {
-            existingPending.callNode = node;
-            existingPending.category = info.category;
-            existingPending.isSearch = info.isSearch;
-            existingPending.toolName = info.toolName;
-            existingPending.target = info.target;
-            existingPending.planSteps = info.planSteps;
-            existingPending.delegatedTasks = info.delegatedTasks;
-            existingPending.delegationMode = info.delegationMode;
+            const incomingEmpty =
+              !info.inputPreview || info.inputPreview.trim() === '{}' || info.inputPreview.trim() === '""';
+            const existingHasInput =
+              Boolean(existingPending.inputPreview) &&
+              existingPending.inputPreview.trim() !== '{}' &&
+              existingPending.inputPreview.trim() !== '""';
+            if (!(incomingEmpty && existingHasInput)) {
+              existingPending.callNode = node;
+              existingPending.category = info.category;
+              existingPending.isSearch = info.isSearch;
+              existingPending.toolName = info.toolName;
+              existingPending.target = info.target || existingPending.target;
+              existingPending.planSteps = info.planSteps ?? existingPending.planSteps;
+              existingPending.delegatedTasks = info.delegatedTasks ?? existingPending.delegatedTasks;
+              existingPending.delegationMode = info.delegationMode ?? existingPending.delegationMode;
+              existingPending.filePathToOpen = info.filePathToOpen ?? existingPending.filePathToOpen;
+              existingPending.lineStart = info.lineStart ?? existingPending.lineStart;
+              existingPending.lineEnd = info.lineEnd ?? existingPending.lineEnd;
+              existingPending.inputPreview = info.inputPreview;
+            }
             existingPending.diffSummary =
               info.diffSummary ??
               (info.category === 'file_write' || info.category === 'file_delete'
                 ? lookupFileGitDiff(gitDiffByFile, info.filePathToOpen || info.target)
                 : existingPending.diffSummary ?? null);
-            existingPending.filePathToOpen = info.filePathToOpen;
-            existingPending.lineStart = info.lineStart ?? null;
-            existingPending.lineEnd = info.lineEnd ?? null;
-            existingPending.inputPreview = info.inputPreview;
             if (parsedErr) {
               existingPending.outputPreview = JSON.stringify(parsedErr, null, 2);
               existingPending.status = 'error';

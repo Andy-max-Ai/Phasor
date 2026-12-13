@@ -293,36 +293,85 @@ export function shouldAutoPreviewHtmlBlock(code: string): boolean {
 
 /**
  * Wraps an HTML/CSS/JS snippet or full document for safe sandboxed <iframe srcDoc>
- * rendering with clean porcelain typography and automatic height reporting.
+ * rendering with clean porcelain typography and non-oscillating automatic height reporting.
  */
-export function buildSandboxedWidgetSrcDoc(code: string, widgetId: string): string {
-  const heightReporter = `<script>
+export function buildSandboxedWidgetSrcDoc(
+  code: string,
+  widgetId: string,
+  options: { mode?: 'inline' | 'fullscreen' } = {}
+): string {
+  const mode = options.mode ?? 'inline';
+  const inlineResetStyle = `<style data-phasor-inline-reset>
+  html, body {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+  }
+  html {
+    overflow-x: auto;
+  }
+</style>`;
+
+  const heightReporter =
+    mode === 'fullscreen'
+      ? ''
+      : `<script>
 (function(){
   var id = ${JSON.stringify(widgetId)};
   var lastH = 0;
+  var reportCount = 0;
+  var rafId = 0;
+  function measureContentHeight(){
+    var body = document.body;
+    if (!body) return 0;
+    var cs = window.getComputedStyle(body);
+    var padBottom = parseFloat(cs.paddingBottom) || 0;
+    var maxBottom = 0;
+    var children = body.children;
+    for (var i = 0; i < children.length; i++) {
+      var el = children[i];
+      if (!el || el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.tagName === 'LINK') continue;
+      var rect = el.getBoundingClientRect();
+      if (rect.height === 0 && rect.width === 0) continue;
+      var elCs = window.getComputedStyle(el);
+      var mb = parseFloat(elCs.marginBottom) || 0;
+      var bottom = rect.bottom + mb;
+      if (bottom > maxBottom) maxBottom = bottom;
+    }
+    if (maxBottom > 0) {
+      return Math.ceil(maxBottom + padBottom);
+    }
+    return Math.ceil(body.offsetHeight || 0);
+  }
   function report(){
+    rafId = 0;
+    if (reportCount > 40) return;
     try {
-      var body = document.body;
-      var doc = document.documentElement;
-      var h = Math.max(
-        body ? body.scrollHeight : 0,
-        body ? body.offsetHeight : 0,
-        doc ? doc.scrollHeight : 0
-      );
+      var h = measureContentHeight();
       if (h > 0 && Math.abs(h - lastH) > 2) {
         lastH = h;
+        reportCount += 1;
         parent.postMessage({ type: 'phasor-widget-height', id: id, height: h }, '*');
       }
     } catch (e) {}
   }
-  window.addEventListener('load', function(){ report(); setTimeout(report, 120); setTimeout(report, 400); });
+  function scheduleReport(){
+    if (rafId) return;
+    rafId = requestAnimationFrame(report);
+  }
+  window.addEventListener('load', function(){ scheduleReport(); setTimeout(report, 120); setTimeout(report, 380); });
   if (typeof ResizeObserver !== 'undefined') {
-    var ro = new ResizeObserver(function(){ report(); });
-    if (document.documentElement) ro.observe(document.documentElement);
-    window.addEventListener('DOMContentLoaded', function(){ if (document.body) ro.observe(document.body); report(); });
+    var ro = new ResizeObserver(function(){ scheduleReport(); });
+    window.addEventListener('DOMContentLoaded', function(){
+      if (document.body) ro.observe(document.body);
+      scheduleReport();
+    });
   }
   if (typeof MutationObserver !== 'undefined') {
-    var mo = new MutationObserver(function(){ requestAnimationFrame(report); });
+    var mo = new MutationObserver(function(){
+      reportCount = 0;
+      scheduleReport();
+    });
     window.addEventListener('DOMContentLoaded', function(){
       if (document.body) mo.observe(document.body, { childList: true, subtree: true, attributes: true });
     });
@@ -334,10 +383,24 @@ export function buildSandboxedWidgetSrcDoc(code: string, widgetId: string): stri
   const trimmed = code.trim();
   const isFullDoc = /^<!doctype\s+html/i.test(trimmed) || /<html[\s>]/i.test(trimmed);
   if (isFullDoc) {
-    if (/<\/body>/i.test(trimmed)) {
-      return trimmed.replace(/<\/body>/i, `${heightReporter}</body>`);
+    let out = trimmed;
+    if (mode === 'inline') {
+      if (/<\/head>/i.test(out)) {
+        out = out.replace(/<\/head>/i, `${inlineResetStyle}</head>`);
+      } else if (/<body[\s>]/i.test(out)) {
+        out = out.replace(/<body([\s>])/i, `${inlineResetStyle}<body$1`);
+      } else {
+        out = `${inlineResetStyle}\n${out}`;
+      }
     }
-    return `${trimmed}\n${heightReporter}`;
+    if (heightReporter) {
+      if (/<\/body>/i.test(out)) {
+        out = out.replace(/<\/body>/i, `${heightReporter}</body>`);
+      } else {
+        out = `${out}\n${heightReporter}`;
+      }
+    }
+    return out;
   }
 
   return `<!doctype html>
@@ -347,9 +410,15 @@ export function buildSandboxedWidgetSrcDoc(code: string, widgetId: string): stri
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <style>
   *, *::before, *::after { box-sizing: border-box; }
-  html, body {
+  html {
     margin: 0;
     padding: 0;
+    background: #ffffff;
+    overflow-x: auto;
+  }
+  body {
+    margin: 0;
+    padding: 16px;
     background: #ffffff;
     color: #0f172a;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -357,9 +426,9 @@ export function buildSandboxedWidgetSrcDoc(code: string, widgetId: string): stri
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
   }
-  body { padding: 14px; }
   button, input, select, textarea { font: inherit; }
 </style>
+${mode === 'inline' ? inlineResetStyle : ''}
 </head>
 <body>
 ${trimmed}

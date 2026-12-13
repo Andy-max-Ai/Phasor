@@ -403,13 +403,13 @@ export default function (pi) {
       label: 'Delegate Agents',
       description: isDispatchedWorker
         ? '[COORDINATOR USE — SKIP IN SIMPLE WORKERS] Delegate sub-tasks to other coding agents. Because PHASOR_PARENT_TASK_ID is set, you are a worker sub-topic: complete your assigned task directly and reply in this sub-topic; do NOT delegate to sibling agents unless explicitly instructed.'
-        : '[DEFAULT FOR ALL DELEGATION] Delegate one or more tasks to real external coding agents (claude, codex, antigravity, gemini, opencode, pi, omp, codebuddy, dsh) directly inside the current Phasor conversation in parallel (mode="parallel") or sequential pipeline (mode="pipeline"). ALWAYS use this tool instead of invoke_subagent whenever the user asks for other named agents, unless the user EXPLICITLY asks to create a sub-topic.',
+        : '[DEFAULT FOR ALL DELEGATION — SINGLE-CALL DISPATCH RULE] Delegate one or more tasks to real external coding agents (claude, codex, antigravity, gemini, opencode, pi, omp, codebuddy, dsh) directly inside the current Phasor conversation in ONE single call: parallel (mode="parallel"), sequential pipeline (mode="pipeline"), staged fan-out/fan-in DAG (mode="dag" with id + dependsOn), or bounded critic loop (mode="loop" with maxRounds). CRITICAL: NEVER split multi-stage workflows ([A||B]->C, A->[B||C], A->B->C, or worker<->critic) across multiple turns! ALWAYS put ALL requested agents and stages into ONE phasor_delegate_agents call.',
       promptGuidelines: isDispatchedWorker
         ? [
             'You are currently running inside a dispatched worker sub-topic (PHASOR_PARENT_TASK_ID is set). Answer directly for your own role; do NOT call phasor_delegate_agents, phasor_spawn_worker, or subagent tools just because the prompt mentions another sibling agent.'
           ]
         : [
-            'Whenever the user asks to call, summon, or delegate work to other named agents (claude, codex, antigravity/agy, gemini, opencode, omp, codebuddy, dsh) — whether parallel or sequential — ALWAYS call phasor_delegate_agents (NOT invoke_subagent, and NOT phasor_spawn_worker unless the user explicitly asks to create a sub-topic).'
+            'Whenever the user asks to call, summon, or delegate work to other named agents (claude, codex, antigravity/agy, gemini, opencode, omp, codebuddy, dsh) — whether parallel, sequential, fan-in/fan-out DAG, or critic loop — ALWAYS put ALL stages in ONE phasor_delegate_agents call (NEVER split into multiple turns, NEVER use invoke_subagent, and NEVER use phasor_spawn_worker unless explicitly asked to create a sub-topic).'
           ],
       parameters: {
         type: 'object',
@@ -418,15 +418,18 @@ export default function (pi) {
           mode: {
             type: 'string',
             enum: ['parallel', 'pipeline', 'dag', 'loop'],
-            description: 'Execution mode: "parallel", "pipeline", "dag" (with dependsOn), or "loop" (with maxRounds).'
+            description:
+              'Execution mode (put ALL stages in ONE call): "parallel", "pipeline", "dag" (staged [A||B]->C or A->[B||C] via id + dependsOn), or "loop" (worker<->critic with maxRounds).'
           },
-          maxRounds: { type: 'number', description: 'Optional max rounds for loop mode (1-6)' },
+          maxRounds: { type: 'number', description: 'Optional max rounds for loop mode (1-5, default 3)' },
           summary: { type: 'string', description: 'Short summary of this delegation batch' },
+          rationale: { type: 'string', description: 'Short 1-sentence reason for choosing this dispatch mode/topology' },
           tasks: {
             type: 'array',
             items: {
               type: 'object',
               properties: {
+                id: { type: 'string', description: 'Short step ID referenced by downstream dependsOn in dag mode' },
                 agent: {
                   type: 'string',
                   description: 'Target agent ID: claude, codex, antigravity, gemini, opencode, pi, omp, codebuddy, dsh'
@@ -441,7 +444,7 @@ export default function (pi) {
                 dependsOn: {
                   type: 'array',
                   items: { type: 'string' },
-                  description: 'Upstream ref IDs for dag mode'
+                  description: 'Upstream id/ref values for dag mode'
                 }
               },
               required: ['agent', 'prompt']

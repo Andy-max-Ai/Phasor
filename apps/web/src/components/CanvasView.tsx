@@ -69,7 +69,8 @@ import {
   type CanvasQuickJumpItem,
   computeSnapAlignment,
   filterCanvasQuickJumpItems,
-  getContainedTaskIdsInSection
+  getContainedTaskIdsInSection,
+  isRectCenteredInViewport
 } from '../lib/canvas-geometry';
 import { parseUnifiedDiffFiles } from '../lib/diff-utils';
 import { usePhasorStore } from '../store';
@@ -200,6 +201,9 @@ function SessionWindowNode({ data, selected: rfSelected }: NodeProps<Node<Sessio
   const [titleDraft, setTitleDraft] = useState(task?.title ?? '');
   const [dropActive, setDropActive] = useState(false);
   const [quickBusy, setQuickBusy] = useState(false);
+  const windowRef = useRef<HTMLDivElement | null>(null);
+  const lastAutoCenterAtRef = useRef(0);
+  const pointerDownInComposerAtRef = useRef(0);
 
   useEffect(() => {
     if (task && !editingTitle) {
@@ -228,6 +232,21 @@ function SessionWindowNode({ data, selected: rfSelected }: NodeProps<Node<Sessio
     if (selectedTaskId !== task.id) {
       void selectTask(task.id);
     }
+  };
+
+  const isWindowCenteredInViewport = () => {
+    const el = windowRef.current;
+    const flowEl = el?.closest('.react-flow') as HTMLElement | null;
+    if (!el || !flowEl) return false;
+    return isRectCenteredInViewport(el.getBoundingClientRect(), flowEl.getBoundingClientRect());
+  };
+
+  const triggerAutoCenterIfNeeded = () => {
+    const now = Date.now();
+    if (now - lastAutoCenterAtRef.current < 350) return;
+    if (isWindowCenteredInViewport()) return;
+    lastAutoCenterAtRef.current = now;
+    data.onFocusCenter?.(task.id);
   };
 
   const handleCycleAccent = () => {
@@ -279,18 +298,55 @@ function SessionWindowNode({ data, selected: rfSelected }: NodeProps<Node<Sessio
 
   return (
     <div
-      onMouseDownCapture={handleFocusWindow}
+      ref={windowRef}
+      onMouseDownCapture={(e) => {
+        handleFocusWindow();
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('textarea')) {
+          pointerDownInComposerAtRef.current = Date.now();
+        }
+      }}
+      onClick={(e) => {
+        const target = e.target as HTMLElement | null;
+        if (!target) return;
+        const textarea = target.closest('textarea') as HTMLTextAreaElement | null;
+        if (textarea) {
+          if (textarea.selectionStart !== textarea.selectionEnd) return;
+          handleFocusWindow();
+          triggerAutoCenterIfNeeded();
+          return;
+        }
+        if (
+          target.closest('form') &&
+          !target.closest('button, a, input, select, [contenteditable="true"]')
+        ) {
+          handleFocusWindow();
+          triggerAutoCenterIfNeeded();
+        }
+      }}
+      onFocusCapture={(e) => {
+        const target = e.target as HTMLElement | null;
+        if (target?.tagName === 'TEXTAREA' && Date.now() - pointerDownInComposerAtRef.current >= 250) {
+          handleFocusWindow();
+          triggerAutoCenterIfNeeded();
+        }
+      }}
       onDoubleClick={(e) => {
         const target = e.target as HTMLElement | null;
         if (
           target?.closest(
-            'button, a, input, textarea, select, [contenteditable="true"], [data-title-span="1"]'
+            'button, a, input, select, [contenteditable="true"], [data-title-span="1"]'
           )
         ) {
           return;
         }
+        const textarea = target?.closest('textarea') as HTMLTextAreaElement | null;
+        if (textarea && textarea.value.trim().length > 0 && isWindowCenteredInViewport()) {
+          return;
+        }
         e.stopPropagation();
         handleFocusWindow();
+        lastAutoCenterAtRef.current = Date.now();
         data.onFocusCenter?.(task.id);
       }}
       onDragOver={handleWindowDragOver}

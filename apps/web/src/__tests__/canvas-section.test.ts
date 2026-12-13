@@ -3,7 +3,8 @@ import {
   computeSnapAlignment,
   filterCanvasQuickJumpItems,
   formatPipelinePrompt,
-  getContainedTaskIdsInSection
+  getContainedTaskIdsInSection,
+  isRectCenteredInViewport
 } from '../lib/canvas-geometry';
 
 describe('Canvas SectionFrame containment logic', () => {
@@ -75,5 +76,23 @@ describe('Canvas P3 pipeline prompt formatting & Quick-Jump filtering', () => {
     const hits = filterCanvasQuickJumpItems('auth', items);
     expect(hits.map((h) => h.id)).toEqual(['2', '1']);
     expect(filterCanvasQuickJumpItems('localhost', items).map((h) => h.id)).toEqual(['3']);
+  });
+});
+
+describe('Canvas viewport centering check', () => {
+  const pane = { left: 200, right: 1200, top: 60, bottom: 860, width: 1000, height: 800 };
+
+  it('returns true when a session card is fully visible, centered, and at comfortable scale', () => {
+    const centered = { left: 450, right: 950, top: 140, bottom: 780, width: 500, height: 640 };
+    expect(isRectCenteredInViewport(centered, pane)).toBe(true);
+  });
+
+  it('returns false when the card is clipped on the left edge, off-center, or zoomed out', () => {
+    const clippedLeft = { left: 80, right: 580, top: 140, bottom: 780, width: 500, height: 640 };
+    const offCenterRight = { left: 680, right: 1180, top: 140, bottom: 780, width: 500, height: 640 };
+    const zoomedOut = { left: 600, right: 800, top: 360, bottom: 560, width: 200, height: 200 };
+    expect(isRectCenteredInViewport(clippedLeft, pane)).toBe(false);
+    expect(isRectCenteredInViewport(offCenterRight, pane)).toBe(false);
+    expect(isRectCenteredInViewport(zoomedOut, pane)).toBe(false);
   });
 });

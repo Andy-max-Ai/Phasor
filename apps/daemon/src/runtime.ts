@@ -311,6 +311,12 @@ Rules when the user asks to visually preview, animate, demonstrate, or compare U
 2. Keep reasoning VERY BRIEF (< 500 words). NEVER draft or rehearse HTML/CSS/SVG/JS code inside thinking — write the code directly in your final response so output tokens are not spent in thinking.
 3. Output ONE concise, self-contained \`\`\`html-preview block (~150-300 lines: pure HTML + inline <style> + inline <script>/<svg>, zero external CDN links) directly in your reply. Do NOT return external cloud preview URLs or only save a local .html/.gif file and tell the user to open it externally.`;
 
+export const PHASOR_WORKER_SUBTOPIC_HINT = `[Phasor Worker Sub-Topic]
+You are executing inside a dispatched Phasor worker sub-topic (PHASOR_PARENT_TASK_ID is set).
+Rules:
+1. Complete your assigned task directly for your own agent role and reply concisely in this sub-topic; Phasor will automatically deliver your reply back to the parent coordinator.
+2. Do NOT call phasor_delegate_agents, phasor_spawn_worker, or internal subagent/supervisor tools (e.g. invoke_subagent, subagent_supervisor) just because your prompt mentions the parent coordinator or sibling agents — unless your assigned task explicitly instructs you to spawn nested sub-delegations.`;
+
 export function shouldInjectInlinePreviewHint(prompt: string): boolean {
   const trimmed = prompt.trim();
   if (!trimmed || trimmed.startsWith('/')) return false;
@@ -2852,7 +2858,11 @@ export class PhasorRuntime {
       return `### Worker: ${w.title} (${w.activeAgentId}, status: ${wStatus})${branchHint}\n${wBody}`;
     });
 
-    const wakePrompt = `[All Delegated Workers Completed]\n\n${workerDigests.join('\n\n')}\n\nAll ${siblingWorkers.length} delegated sub-topic workers under "${parent.title}" have finished. Review their full results above, merge any isolated worker branches if appropriate, cross-check everything for consistency, and present a clear, structured final conclusion to the user.`;
+    const hasIsolatedWorker = siblingWorkers.some((w) => w.worktreeMode === 'isolated' && w.branchName);
+    const mergeInstruction = hasIsolatedWorker
+      ? ' If any isolated worker branches have ready code changes, review and merge them into the parent branch as appropriate.'
+      : '';
+    const wakePrompt = `[All Delegated Workers Completed]\n\n${workerDigests.join('\n\n')}\n\nAll ${siblingWorkers.length} delegated sub-topic workers under "${parent.title}" have finished.${mergeInstruction}\nDo NOT call phasor_list_workers or sleep/poll again. Directly present a clear, concise final summary in the user's language covering each sub-topic worker's result.`;
     setTimeout(() => {
       try {
         this.startRun(
@@ -3281,12 +3291,14 @@ const LOCAL_TOOLS = [
   },
   {
     name: 'phasor_spawn_subtopic',
-    description: 'Spawn a sub-topic under the current Phasor task for parallel investigation, code review, or delegation.',
+    description:
+      '[EXPLICIT SUB-TOPIC ONLY] Spawn a collaborating sub-topic under the current Phasor task. After spawning all requested sub-topics, briefly tell the user what was created and END YOUR TURN immediately without polling or sleeping — Phasor will collect all results and wake you automatically.',
     inputSchema: {
       type: 'object',
       properties: {
         title: { type: 'string' },
         initialPrompt: { type: 'string' },
+        prompt: { type: 'string' },
         agentId: { type: 'string' },
         worktreeMode: { type: 'string', enum: ['shared_parent', 'isolated'] }
       },
@@ -3397,14 +3409,38 @@ async function handleLocalToolCall(name, args) {
   }
 
   if (name === 'phasor_spawn_subtopic') {
+    const promptText = String(args.initialPrompt || args.prompt || '').trim();
+    if (promptText) {
+      const spawned = await callApi('/api/tasks/' + encodeURIComponent(targetId) + '/workers', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: args.title,
+          agentId: args.agentId || undefined,
+          worktreeMode: args.worktreeMode || 'shared_parent',
+          prompt: promptText,
+          autoReportToParent: true,
+          autoWakeParent: true
+        })
+      });
+      const worker = spawned.worker || spawned;
+      return {
+        ok: true,
+        subTopicId: worker.id,
+        workerTaskId: worker.id,
+        runId: spawned.run ? spawned.run.id : null,
+        title: worker.title,
+        agentId: worker.activeAgentId,
+        status: worker.status,
+        note: 'Sub-topic worker started asynchronously. Do NOT poll or sleep — briefly tell the user what sub-topics were opened and end your turn immediately. Phasor will automatically deliver all reports and wake you up for final synthesis once all finish.'
+      };
+    }
     const sub = await callApi('/api/tasks/' + encodeURIComponent(targetId) + '/subtopics', {
       method: 'POST',
       body: JSON.stringify({
         title: args.title,
         subTopicKind: 'delegate',
         worktreeMode: args.worktreeMode || 'shared_parent',
-        activeAgentId: args.agentId || undefined,
-        initialPrompt: args.initialPrompt || undefined
+        activeAgentId: args.agentId || undefined
       })
     });
     return { ok: true, subTopicId: sub.id, title: sub.title, status: sub.status };
@@ -6253,6 +6289,22 @@ rl.on('line', async (line) => {
       }
     }
 
+    // Inject concise worker-role boundary hint into dispatched worker sub-topics so workers
+    // answer directly instead of spuriously sub-delegating to sibling agents.
+    if (
+      task.parentTaskId &&
+      task.subTopicKind === 'delegate' &&
+      !isDelegation &&
+      !internalOpts?.isDelegationFollowUp &&
+      !internalOpts?.isHandover &&
+      !internalOpts?.isFork &&
+      !internalOpts?.isDelegationSynthesis &&
+      !internalOpts?.isNativeSlashCommand &&
+      !adapterPrompt.includes('[Phasor Worker Sub-Topic]')
+    ) {
+      adapterPrompt = `${PHASOR_WORKER_SUBTOPIC_HINT}\n\n${adapterPrompt}`;
+    }
+
     // Inject lightweight universal inline-preview capability hint when user asks for visual/interactive previews
     if (
       !isDelegation &&
@@ -8168,21 +8220,37 @@ rl.on('line', async (line) => {
           status: 'review'
         });
       }
-      this.notifyParentOnWorkerFinished(
-        task.id,
-        sawRateLimit ? 'rate_limited' : 'completed',
-        finalRun.errorMessage
-      );
-      this.tryWakeParentAfterWorkers(task.id);
-      this.onDelegationRunFinished(
+      const isDelegatedChildRun = this.runToDelegationBatch.has(finalRun.id);
+      const scheduledDelegationFollowUp = this.onDelegationRunFinished(
         finalRun,
         sawRateLimit ? 'rate_limited' : 'completed',
         finalRun.errorMessage
       );
+      const hasPendingDelegationForTask =
+        scheduledDelegationFollowUp ||
+        Array.from(this.delegationBatches.values()).some((b) => b.taskId === task.id);
+      const hasOtherActiveRunAfter = this.store
+        .listRuns(task.id)
+        .some((r) => r.id !== finalRun.id && r.status === 'running');
+      if (!isDelegatedChildRun && !hasOtherActiveRunAfter && !hasPendingDelegationForTask) {
+        this.notifyParentOnWorkerFinished(
+          task.id,
+          sawRateLimit ? 'rate_limited' : 'completed',
+          finalRun.errorMessage
+        );
+      }
+      this.tryWakeParentAfterWorkers(task.id);
+      if (task.parentTaskId) {
+        this.tryWakeParentAfterWorkers(task.parentTaskId);
+      }
     } catch (err) {
       flushAllInFlight();
       if (this.store.getRun(run.id)?.status === 'cancelled') {
         this.onDelegationRunFinished(run, 'cancelled', 'Stopped by user.');
+        this.tryWakeParentAfterWorkers(task.id);
+        if (task.parentTaskId) {
+          this.tryWakeParentAfterWorkers(task.parentTaskId);
+        }
         return;
       }
       const aborted = controller.signal.aborted;
@@ -8214,11 +8282,30 @@ rl.on('line', async (line) => {
         this.fireWebhooks('run.failed', `${task.title} (failed)`, `${run.agentId}: ${message}`);
       }
 
-      this.updateTask(task.id, {
-        status: aborted ? 'review' : 'failed'
-      });
-      this.notifyParentOnWorkerFinished(task.id, aborted ? 'cancelled' : 'failed', message);
-      this.onDelegationRunFinished(finalRun, aborted ? 'cancelled' : 'failed', message);
+      const hasOtherActiveRunErr = this.store
+        .listRuns(task.id)
+        .some((r) => r.id !== finalRun.id && r.status === 'running');
+      if (!hasOtherActiveRunErr) {
+        this.updateTask(task.id, {
+          status: aborted ? 'review' : 'failed'
+        });
+      }
+      const isDelegatedChildRunErr = this.runToDelegationBatch.has(finalRun.id);
+      const scheduledDelegationFollowUpErr = this.onDelegationRunFinished(
+        finalRun,
+        aborted ? 'cancelled' : 'failed',
+        message
+      );
+      const hasPendingDelegationForTaskErr =
+        scheduledDelegationFollowUpErr ||
+        Array.from(this.delegationBatches.values()).some((b) => b.taskId === task.id);
+      if (!isDelegatedChildRunErr && !hasOtherActiveRunErr && !hasPendingDelegationForTaskErr) {
+        this.notifyParentOnWorkerFinished(task.id, aborted ? 'cancelled' : 'failed', message);
+      }
+      this.tryWakeParentAfterWorkers(task.id);
+      if (task.parentTaskId) {
+        this.tryWakeParentAfterWorkers(task.parentTaskId);
+      }
     } finally {
       this.activeControllers.delete(run.id);
     }
@@ -8708,7 +8795,8 @@ rl.on('line', async (line) => {
     run: Run,
     finalStatus: 'completed' | 'failed' | 'rate_limited' | 'cancelled',
     errorMessage?: string | null
-  ): void {
+  ): boolean {
+    let scheduledFollowUp = false;
     // If this run was the MCP coordinator turn that dispatched a batch, release any buffered results / synthesis
     for (const [bId, b] of this.delegationBatches.entries()) {
       if (b.callerRunId === run.id) {
@@ -8718,7 +8806,9 @@ rl.on('line', async (line) => {
         }
         if (b.readyForSynthesis && b.pendingRunIds.size === 0) {
           b.readyForSynthesis = false;
-          this.advanceDelegationBatch(bId);
+          if (this.advanceDelegationBatch(bId)) {
+            scheduledFollowUp = true;
+          }
         }
       }
     }
@@ -8727,7 +8817,7 @@ rl.on('line', async (line) => {
     const pendingPlan = this.pendingDelegationPlans.get(run.id);
     if (pendingPlan) {
       this.pendingDelegationPlans.delete(run.id);
-      if (finalStatus === 'cancelled') return;
+      if (finalStatus === 'cancelled') return scheduledFollowUp;
 
       const planNodes = this.listTreeNodes(pendingPlan.taskId).filter(
         (n) => n.runId === run.id && n.type === 'message' && n.content.trim()
@@ -8828,14 +8918,14 @@ rl.on('line', async (line) => {
           );
         }
       }, 80).unref?.();
-      return;
+      return true;
     }
 
     const batchId = this.runToDelegationBatch.get(run.id);
-    if (!batchId) return;
+    if (!batchId) return scheduledFollowUp;
     this.runToDelegationBatch.delete(run.id);
     const batch = this.delegationBatches.get(batchId);
-    if (!batch) return;
+    if (!batch) return scheduledFollowUp;
 
     batch.pendingRunIds.delete(run.id);
     const runNodes = this.listTreeNodes(batch.taskId).filter((n) => n.runId === run.id);
@@ -8932,7 +9022,10 @@ rl.on('line', async (line) => {
       this.emitDelegationResultNode(batch, resultRecord);
     }
 
-    this.advanceDelegationBatch(batchId);
+    if (this.advanceDelegationBatch(batchId)) {
+      scheduledFollowUp = true;
+    }
+    return scheduledFollowUp;
   }
 
   private advanceDelegationBatch(batchId: string): boolean {

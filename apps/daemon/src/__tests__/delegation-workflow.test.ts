@@ -608,4 +608,110 @@ describe('Delegation Workflow, Full Report Aggregation & Interactive Follow-Up',
     const verdictNode = nodes.find((n) => n.type === 'status' && n.meta?.kind === 'loop_verdict');
     expect(verdictNode?.meta?.loopVerdict).toBe('pass');
   }, 25_000);
+
+  it('still wakes parent coordinator for synthesis when a worker sub-topic runs a nested inline delegation', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'phasor-nested-worker-data-'));
+    const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'phasor-nested-worker-repo-'));
+    fs.writeFileSync(path.join(repoDir, 'README.md'), '# Nested Worker Wake Test\n', 'utf8');
+
+    const runtime = new PhasorRuntime(dataDir);
+    const terminals = new TerminalManager();
+    const app = createDaemonApp({
+      runtime,
+      terminals,
+      host: '127.0.0.1',
+      port: 4318,
+      dataDir
+    });
+
+    cleanups.push(() => {
+      terminals.closeAll();
+      runtime.dispose();
+      fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      fs.rmSync(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    });
+
+    const parent = runtime.createTask(
+      CreateTaskInputSchema.parse({
+        title: 'Coordinator With Nested Worker Delegation',
+        repoPath: repoDir,
+        activeAgentId: 'simulator',
+        useWorktree: false
+      })
+    );
+
+    const w1 = runtime.spawnWorkerSubTopic(parent.id, {
+      title: 'worker-with-nested-delegation',
+      agentId: 'simulator',
+      prompt: 'Greet the coordinator',
+      autoReportToParent: true,
+      autoWakeParent: true
+    });
+    const w2 = runtime.spawnWorkerSubTopic(parent.id, {
+      title: 'worker-plain',
+      agentId: 'simulator',
+      prompt: 'Greet the coordinator directly',
+      autoReportToParent: true,
+      autoWakeParent: true
+    });
+
+    // Simulate Pi/CodeBuddy edge case: Worker 1 invokes phasor_delegate_agents while its own run is active
+    const nestedRpc = await app.request('/api/mcp/rpc', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Phasor-Task-Id': w1.worker.id
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 77,
+        method: 'tools/call',
+        params: {
+          name: 'phasor_delegate_agents',
+          arguments: {
+            mode: 'parallel',
+            summary: 'Nested helper inside worker 1',
+            tasks: [
+              {
+                agent: 'simulator',
+                capability: 'readOnly',
+                ref: 'nested-helper',
+                prompt: 'Quick nested confirmation'
+              }
+            ]
+          }
+        }
+      })
+    });
+    expect(nestedRpc.status).toBe(200);
+
+    await waitForCondition(() => {
+      const parentNodes = runtime.listTreeNodes(parent.id);
+      const reports = parentNodes.filter(
+        (n) => n.type === 'handover' && n.meta?.workerUpdate === true
+      );
+      const synthNode = parentNodes.find(
+        (n) => n.type === 'status' && n.meta?.isDelegationSynthesis === true
+      );
+      const synthRun = synthNode
+        ? runtime.listRuns(parent.id).find((r) => r.id === synthNode.runId)
+        : null;
+      return reports.length === 2 && synthRun?.status === 'completed';
+    }, 25_000);
+
+    const parentNodes = runtime.listTreeNodes(parent.id);
+    const reports = parentNodes.filter(
+      (n) => n.type === 'handover' && n.meta?.workerUpdate === true
+    );
+    expect(reports).toHaveLength(2);
+    const worker1Runs = runtime.listRuns(w1.worker.id);
+    expect(worker1Runs.every((r) => r.status === 'completed')).toBe(true);
+    const synthRun = runtime
+      .listRuns(parent.id)
+      .find((r) => r.prompt.includes('[All Delegated Workers Completed]'));
+    expect(synthRun?.status).toBe('completed');
+    expect(synthRun?.prompt).toContain('worker-with-nested-delegation');
+    expect(synthRun?.prompt).toContain('worker-plain');
+    expect(w2.worker.id).toBeTruthy();
+  }, 30_000);
 });

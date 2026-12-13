@@ -262,13 +262,15 @@ export function registerTaskRoutes(
     } catch {
       return c.json({ error: 'Invalid JSON body' }, 400);
     }
-    if (!body.title?.trim() || !body.agentId?.trim() || !body.prompt?.trim()) {
+    const parentTask = runtime.getTask(id);
+    const resolvedAgentId = body.agentId?.trim() || parentTask?.activeAgentId || '';
+    if (!body.title?.trim() || !resolvedAgentId || !body.prompt?.trim()) {
       return c.json({ error: 'title, agentId, and prompt are required' }, 400);
     }
     try {
       const { worker, run } = runtime.spawnWorkerSubTopic(id, {
         title: body.title.trim(),
-        agentId: body.agentId.trim(),
+        agentId: resolvedAgentId,
         prompt: body.prompt.trim(),
         worktreeMode: body.worktreeMode === 'isolated' ? 'isolated' : 'shared_parent',
         ...(body.model?.trim() ? { model: body.model.trim() } : {}),

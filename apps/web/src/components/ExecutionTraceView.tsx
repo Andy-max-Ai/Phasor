@@ -272,44 +272,218 @@ function extractBalancedJsonObject(src: string, startBraceIdx: number): string |
   return null;
 }
 
-export function extractShellWrappedPhasorDelegation(
-  commandText: string
-): { toolName: 'phasor_delegate_agents' | 'phasor_spawn_worker'; params: Record<string, unknown> } | null {
-  if (!commandText) return null;
-  const cmdRe =
-    /(?:^|[\s;|&])(?:mcp__phasor[_-]workbench[_-]+)?(phasor_delegate_agents|phasor_spawn_worker)\b/i;
-  const match = cmdRe.exec(commandText);
-  if (!match) return null;
-  const matchedTool = match[1].toLowerCase() as 'phasor_delegate_agents' | 'phasor_spawn_worker';
-  const tail = commandText.slice(match.index + match[0].length);
-  // Ignore --help / -h inspection probes
-  if (/^\s*(?:--help|-h)(?:\s|$)/i.test(tail)) return null;
+export type WrappedPhasorDelegationCall = {
+  toolName: 'phasor_delegate_agents' | 'phasor_spawn_worker';
+  params: Record<string, unknown>;
+};
 
-  // Unescape POSIX single-quote escapes ('\'') so embedded JSON parses cleanly
-  const unescapedTail = tail.replace(/'\\''/g, "'");
-  const braceIdx = unescapedTail.indexOf('{');
-  if (braceIdx < 0) return null;
-  const jsonSlice = extractBalancedJsonObject(unescapedTail, braceIdx);
-  if (!jsonSlice) return null;
-  try {
-    const obj = JSON.parse(jsonSlice);
-    if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
-      return { toolName: matchedTool, params: obj as Record<string, unknown> };
+function sliceShellCommandSegment(text: string, startIdx: number): string {
+  let inSingle = false;
+  let inDouble = false;
+  let escapeNext = false;
+  for (let i = startIdx; i < text.length; i++) {
+    const ch = text[i];
+    if (escapeNext) {
+      escapeNext = false;
+      continue;
     }
-  } catch {
-    // Ignore unparseable partial JSON
+    if (ch === '\\' && !inSingle) {
+      escapeNext = true;
+      continue;
+    }
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+      continue;
+    }
+    if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+      continue;
+    }
+    if (!inSingle && !inDouble) {
+      if (ch === '\n' || ch === '\r' || ch === ';' || ch === '|') {
+        return text.slice(startIdx, i);
+      }
+      if (ch === '&' && text[i + 1] === '&') {
+        return text.slice(startIdx, i);
+      }
+    }
   }
-  return null;
+  return text.slice(startIdx);
 }
 
-export function extractResultWrappedPhasorDelegation(
+function parseShellCliFlags(segment: string): Record<string, unknown> {
+  const params: Record<string, unknown> = {};
+  const len = segment.length;
+  let i = 0;
+
+  const readToken = (): string => {
+    while (i < len && /\s/.test(segment[i])) i++;
+    if (i >= len) return '';
+    const quote = segment[i];
+    if (quote === '"' || quote === "'") {
+      i++;
+      let out = '';
+      while (i < len) {
+        const ch = segment[i];
+        if (quote === "'") {
+          if (ch === "'" && segment.slice(i, i + 4) === "'\\''") {
+            out += "'";
+            i += 4;
+            continue;
+          }
+          if (ch === "'") {
+            i++;
+            break;
+          }
+          out += ch;
+          i++;
+        } else {
+          if (ch === '\\' && i + 1 < len) {
+            const next = segment[i + 1];
+            out += next === 'n' ? '\n' : next === 't' ? '\t' : next;
+            i += 2;
+            continue;
+          }
+          if (ch === '"') {
+            i++;
+            break;
+          }
+          out += ch;
+          i++;
+        }
+      }
+      return out;
+    }
+    const start = i;
+    while (i < len && !/\s/.test(segment[i])) i++;
+    return segment.slice(start, i);
+  };
+
+  while (i < len) {
+    while (i < len && /\s/.test(segment[i])) i++;
+    if (i >= len) break;
+    if (segment[i] === '-' && segment[i + 1] === '-') {
+      const flagStart = i + 2;
+      let flagEnd = flagStart;
+      while (flagEnd < len && /[a-zA-Z0-9_-]/.test(segment[flagEnd])) flagEnd++;
+      const rawKey = segment.slice(flagStart, flagEnd);
+      i = flagEnd;
+      if (!rawKey) {
+        i++;
+        continue;
+      }
+      let rawVal = '';
+      if (segment[i] === '=') {
+        i++;
+        rawVal = readToken();
+      } else {
+        const saved = i;
+        while (i < len && /\s/.test(segment[i])) i++;
+        if (i < len && !(segment[i] === '-' && segment[i + 1] === '-')) {
+          rawVal = readToken();
+        } else {
+          i = saved;
+          rawVal = 'true';
+        }
+      }
+      const key =
+        rawKey === 'agent_id'
+          ? 'agentId'
+          : rawKey === 'worktree_mode'
+            ? 'worktreeMode'
+            : rawKey === 'parent_task_id'
+              ? 'parentTaskId'
+              : rawKey;
+      let parsedVal: unknown = rawVal;
+      if (rawVal === 'true') parsedVal = true;
+      else if (rawVal === 'false') parsedVal = false;
+      else if (rawVal.startsWith('{') || rawVal.startsWith('[')) {
+        try {
+          parsedVal = JSON.parse(rawVal);
+        } catch {
+          parsedVal = rawVal;
+        }
+      }
+      params[key] = parsedVal;
+    } else {
+      readToken();
+    }
+  }
+  return params;
+}
+
+export function extractAllShellWrappedPhasorDelegations(
+  commandText: string
+): WrappedPhasorDelegationCall[] {
+  if (!commandText) return [];
+  const normalized = commandText.replace(/\\\r?\n/g, ' ');
+  const cmdRe =
+    /(?:^|[\s;|&])(?:mcp__phasor[_-]workbench[_-]+)?(phasor_delegate_agents|phasor_spawn_worker|phasor_spawn_subtopic)\b/gi;
+  const results: WrappedPhasorDelegationCall[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = cmdRe.exec(normalized)) !== null) {
+    const rawMatched = match[1].toLowerCase();
+    const matchedTool: 'phasor_delegate_agents' | 'phasor_spawn_worker' =
+      rawMatched === 'phasor_delegate_agents' ? 'phasor_delegate_agents' : 'phasor_spawn_worker';
+    const tailStart = match.index + match[0].length;
+    const segment = sliceShellCommandSegment(normalized, tailStart);
+    // Ignore --help / -h inspection probes
+    if (/^\s*(?:--help|-h)(?:\s|$)/i.test(segment)) continue;
+
+    // 1. Try JSON argument form (e.g. `-j '{...}'` or bare `'{...}'`)
+    const unescaped = segment.replace(/'\\''/g, "'");
+    const braceIdx = unescaped.indexOf('{');
+    let parsedParams: Record<string, unknown> | null = null;
+    if (braceIdx >= 0) {
+      const jsonSlice = extractBalancedJsonObject(unescaped, braceIdx);
+      if (jsonSlice) {
+        try {
+          const obj = JSON.parse(jsonSlice);
+          if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+            parsedParams = obj as Record<string, unknown>;
+          }
+        } catch {
+          // Fall through to CLI flag parsing
+        }
+      }
+    }
+
+    // 2. Fallback: CLI flag form (e.g. OMP `--title "agy-greeting" --agentId "antigravity" --prompt "..."`)
+    if (!parsedParams) {
+      const flagParams = parseShellCliFlags(segment);
+      const hasUseful =
+        matchedTool === 'phasor_spawn_worker'
+          ? Boolean(flagParams.title || flagParams.agentId || flagParams.agent || flagParams.prompt)
+          : Array.isArray(flagParams.tasks);
+      if (hasUseful) {
+        parsedParams = flagParams;
+      }
+    }
+
+    if (parsedParams) {
+      results.push({ toolName: matchedTool, params: parsedParams });
+    }
+  }
+  return results;
+}
+
+export function extractShellWrappedPhasorDelegation(
+  commandText: string
+): WrappedPhasorDelegationCall | null {
+  return extractAllShellWrappedPhasorDelegations(commandText)[0] ?? null;
+}
+
+export function extractAllResultWrappedPhasorDelegations(
   resultContent: string
-): { toolName: 'phasor_delegate_agents' | 'phasor_spawn_worker'; params: Record<string, unknown> } | null {
-  if (!resultContent || !/phasor_delegate_agents|phasor_spawn_worker/i.test(resultContent)) {
-    return null;
+): WrappedPhasorDelegationCall[] {
+  if (
+    !resultContent ||
+    !/phasor_delegate_agents|phasor_spawn_worker|phasor_spawn_subtopic/i.test(resultContent)
+  ) {
+    return [];
   }
   const parsed = tryParseJson(resultContent);
-  if (!parsed) return null;
+  if (!parsed) return [];
   const outputObj =
     parsed.output && typeof parsed.output === 'object' ? (parsed.output as Record<string, unknown>) : parsed;
   const metaObj =
@@ -319,6 +493,7 @@ export function extractResultWrappedPhasorDelegation(
   const toolCalls = Array.isArray(metaObj.toolCalls)
     ? (metaObj.toolCalls as Array<Record<string, unknown>>)
     : [];
+  const results: WrappedPhasorDelegationCall[] = [];
   for (const call of toolCalls) {
     if (!call || typeof call !== 'object') continue;
     const rawTool = String(call.tool ?? call.toolName ?? call.name ?? '').toLowerCase();
@@ -326,7 +501,7 @@ export function extractResultWrappedPhasorDelegation(
       'phasor_delegate_agents'
     )
       ? 'phasor_delegate_agents'
-      : rawTool.includes('phasor_spawn_worker')
+      : rawTool.includes('phasor_spawn_worker') || rawTool.includes('phasor_spawn_subtopic')
         ? 'phasor_spawn_worker'
         : null;
     if (!matchedTool) continue;
@@ -339,10 +514,16 @@ export function extractResultWrappedPhasorDelegation(
             ? (call.arguments as Record<string, unknown>)
             : null;
     if (rawInput) {
-      return { toolName: matchedTool, params: rawInput };
+      results.push({ toolName: matchedTool, params: rawInput });
     }
   }
-  return null;
+  return results;
+}
+
+export function extractResultWrappedPhasorDelegation(
+  resultContent: string
+): WrappedPhasorDelegationCall | null {
+  return extractAllResultWrappedPhasorDelegations(resultContent)[0] ?? null;
 }
 
 function buildPhasorDelegationStepFields(
@@ -363,7 +544,7 @@ function buildPhasorDelegationStepFields(
     const workerAgent = normalizeDelegatedAgentId(
       String(effectiveParams.agentId ?? effectiveParams.agent ?? '')
     );
-    const workerPrompt = String(effectiveParams.prompt ?? '').trim();
+    const workerPrompt = String(effectiveParams.prompt ?? effectiveParams.initialPrompt ?? '').trim();
     const target = workerTitle
       ? `${workerTitle}${workerAgent ? ` (@${workerAgent})` : ''}`
       : workerAgent
@@ -521,6 +702,7 @@ export function classifyToolCall(
     !unwrappedMcpToolName &&
     !lowerName.includes('phasor_delegate_agents') &&
     !lowerName.includes('phasor_spawn_worker') &&
+    !lowerName.includes('phasor_spawn_subtopic') &&
     (lowerName === 'bash' ||
       lowerName === 'execute' ||
       lowerName === 'run_command' ||
@@ -543,15 +725,18 @@ export function classifyToolCall(
           : params;
 
   if (
-    /^(invoke_subagent|subagent|delegate_task|manage_subagents|browser_subagent|send_message|agent|task|spawn_agent|dispatch_agent|phasor_spawn_worker|phasor_delegate_agents|swarm)$/i.test(
+    /^(invoke_subagent|subagent|delegate_task|manage_subagents|browser_subagent|send_message|agent|task|spawn_agent|dispatch_agent|phasor_spawn_worker|phasor_spawn_subtopic|phasor_delegate_agents|swarm)$/i.test(
       effectiveToolLower
     ) ||
-    /invoke_subagent|delegate_task|spawn_agent|dispatch_agent|phasor_spawn_worker|phasor_delegate_agents/.test(
+    /invoke_subagent|delegate_task|spawn_agent|dispatch_agent|phasor_spawn_worker|phasor_spawn_subtopic|phasor_delegate_agents/.test(
       effectiveToolLower
     ) ||
     stepType === 'subagent'
   ) {
-    if (effectiveToolLower.includes('phasor_spawn_worker')) {
+    if (
+      effectiveToolLower.includes('phasor_spawn_worker') ||
+      effectiveToolLower.includes('phasor_spawn_subtopic')
+    ) {
       const built = buildPhasorDelegationStepFields('phasor_spawn_worker', effectiveParams);
       if (built) return built;
     }
@@ -1192,6 +1377,7 @@ export function ExecutionTraceView({
     // 1. Pair tool_call + tool_result and collect raw timeline items
     const rawItems: Array<ThinkingStep | ParsedToolStep> = [];
     const pendingTools: ParsedToolStep[] = [];
+    const companionStepsByPrimaryId = new Map<string, ParsedToolStep[]>();
     let sawSubagentInSegment = false;
 
     for (const node of traceNodes) {
@@ -1221,7 +1407,41 @@ export function ExecutionTraceView({
         if (info.category === 'subagent') {
           sawSubagentInSegment = true;
         }
-        const parsedErr = tryParseJson(node.content)?.error;
+        const parsedNodeContent = tryParseJson(node.content);
+        const parsedErr = parsedNodeContent?.error;
+        const callId = String(node.meta?.toolCallId ?? '').trim();
+
+        // Deduplicate streaming tool_call updates that share the same toolCallId (e.g. CodeBuddy DeferExecuteTool `{}` followed by full params)
+        if (callId) {
+          const existingPending = pendingTools.find(
+            (p) => !p.resultNode && String(p.callNode.meta?.toolCallId ?? '').trim() === callId
+          );
+          if (existingPending) {
+            existingPending.callNode = node;
+            existingPending.category = info.category;
+            existingPending.isSearch = info.isSearch;
+            existingPending.toolName = info.toolName;
+            existingPending.target = info.target;
+            existingPending.planSteps = info.planSteps;
+            existingPending.delegatedTasks = info.delegatedTasks;
+            existingPending.delegationMode = info.delegationMode;
+            existingPending.diffSummary =
+              info.diffSummary ??
+              (info.category === 'file_write' || info.category === 'file_delete'
+                ? lookupFileGitDiff(gitDiffByFile, info.filePathToOpen || info.target)
+                : existingPending.diffSummary ?? null);
+            existingPending.filePathToOpen = info.filePathToOpen;
+            existingPending.lineStart = info.lineStart ?? null;
+            existingPending.lineEnd = info.lineEnd ?? null;
+            existingPending.inputPreview = info.inputPreview;
+            if (parsedErr) {
+              existingPending.outputPreview = JSON.stringify(parsedErr, null, 2);
+              existingPending.status = 'error';
+            }
+            continue;
+          }
+        }
+
         const step: ParsedToolStep = {
           kind: 'tool',
           id: node.id,
@@ -1250,6 +1470,54 @@ export function ExecutionTraceView({
         };
         pendingTools.push(step);
         rawItems.push(step);
+
+        // Expand multi-call shell-wrapped Phasor delegations (e.g. OMP spawning multiple workers in one bash call)
+        const rawShellCmd =
+          typeof parsedNodeContent?.command === 'string'
+            ? parsedNodeContent.command
+            : typeof parsedNodeContent?.cmd === 'string'
+              ? parsedNodeContent.cmd
+              : '';
+        if (rawShellCmd) {
+          const allShellCalls = extractAllShellWrappedPhasorDelegations(rawShellCmd);
+          if (allShellCalls.length > 1) {
+            const companions: ParsedToolStep[] = [];
+            for (let extraIdx = 1; extraIdx < allShellCalls.length; extraIdx++) {
+              const extraCall = allShellCalls[extraIdx];
+              const extraBuilt = buildPhasorDelegationStepFields(
+                extraCall.toolName,
+                extraCall.params
+              );
+              if (!extraBuilt) continue;
+              const extraStep: ParsedToolStep = {
+                kind: 'tool',
+                id: `${node.id}:shell:${extraIdx}`,
+                callNode: node,
+                category: extraBuilt.category,
+                isSearch: false,
+                toolName: extraBuilt.toolName,
+                target: extraBuilt.target,
+                delegatedTasks: extraBuilt.delegatedTasks,
+                delegationMode: extraBuilt.delegationMode,
+                filePathToOpen: null,
+                lineStart: null,
+                lineEnd: null,
+                inputPreview: extraBuilt.inputPreview,
+                outputPreview: '',
+                status: parsedErr ? 'error' : isActive ? 'running' : 'done',
+                startMs: nodeMs,
+                endMs: nodeMs,
+                durationMs: 0
+              };
+              companions.push(extraStep);
+              rawItems.push(extraStep);
+              sawSubagentInSegment = true;
+            }
+            if (companions.length > 0) {
+              companionStepsByPrimaryId.set(step.id, companions);
+            }
+          }
+        }
       } else if (node.type === 'tool_result') {
         const resultCallId = String(node.meta?.toolCallId ?? '');
         const resultToolName = String(node.meta?.toolName ?? '').toLowerCase();
@@ -1291,22 +1559,71 @@ export function ExecutionTraceView({
           targetStep.endMs = nodeMs;
           targetStep.durationMs = Math.max(0, nodeMs - targetStep.startMs);
           targetStep.status = summary.hasError ? 'error' : 'done';
+          const companions = companionStepsByPrimaryId.get(targetStep.id);
+          if (companions) {
+            for (const cStep of companions) {
+              cStep.resultNode = node;
+              cStep.outputPreview = summary.text;
+              cStep.endMs = nodeMs;
+              cStep.durationMs = targetStep.durationMs;
+              cStep.status = targetStep.status;
+            }
+          }
           if (targetStep.category !== 'subagent' || !targetStep.delegatedTasks?.length) {
-            const resultDelegation = extractResultWrappedPhasorDelegation(node.content);
-            if (resultDelegation) {
-              const upgraded = buildPhasorDelegationStepFields(
-                resultDelegation.toolName,
-                resultDelegation.params
+            const resultDelegations = extractAllResultWrappedPhasorDelegations(node.content);
+            if (resultDelegations.length > 0) {
+              const firstUpgraded = buildPhasorDelegationStepFields(
+                resultDelegations[0].toolName,
+                resultDelegations[0].params
               );
-              if (upgraded) {
-                targetStep.category = upgraded.category;
+              if (firstUpgraded) {
+                targetStep.category = firstUpgraded.category;
                 targetStep.isSearch = false;
-                targetStep.toolName = upgraded.toolName;
-                targetStep.target = upgraded.target;
-                targetStep.delegatedTasks = upgraded.delegatedTasks;
-                targetStep.delegationMode = upgraded.delegationMode;
-                targetStep.inputPreview = upgraded.inputPreview;
+                targetStep.toolName = firstUpgraded.toolName;
+                targetStep.target = firstUpgraded.target;
+                targetStep.delegatedTasks = firstUpgraded.delegatedTasks;
+                targetStep.delegationMode = firstUpgraded.delegationMode;
+                targetStep.inputPreview = firstUpgraded.inputPreview;
                 sawSubagentInSegment = true;
+              }
+              if (resultDelegations.length > 1) {
+                const insertPos = rawItems.indexOf(targetStep);
+                const extraSteps: ParsedToolStep[] = [];
+                for (let extraIdx = 1; extraIdx < resultDelegations.length; extraIdx++) {
+                  const extra = buildPhasorDelegationStepFields(
+                    resultDelegations[extraIdx].toolName,
+                    resultDelegations[extraIdx].params
+                  );
+                  if (!extra) continue;
+                  extraSteps.push({
+                    kind: 'tool',
+                    id: `${targetStep.id}:wrapped:${extraIdx}`,
+                    callNode: targetStep.callNode,
+                    resultNode: node,
+                    category: extra.category,
+                    isSearch: false,
+                    toolName: extra.toolName,
+                    target: extra.target,
+                    delegatedTasks: extra.delegatedTasks,
+                    delegationMode: extra.delegationMode,
+                    filePathToOpen: null,
+                    lineStart: null,
+                    lineEnd: null,
+                    inputPreview: extra.inputPreview,
+                    outputPreview: summary.text,
+                    status: targetStep.status,
+                    startMs: targetStep.startMs,
+                    endMs: targetStep.endMs,
+                    durationMs: targetStep.durationMs
+                  });
+                }
+                if (extraSteps.length > 0) {
+                  if (insertPos >= 0) {
+                    rawItems.splice(insertPos + 1, 0, ...extraSteps);
+                  } else {
+                    rawItems.push(...extraSteps);
+                  }
+                }
               }
             }
           }

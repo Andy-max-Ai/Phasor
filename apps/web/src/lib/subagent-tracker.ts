@@ -84,11 +84,17 @@ export function extractSubagentWorkers(
       continue;
     }
 
+    const isPhasorOrchestrationTool =
+      /phasor_spawn_worker|phasor_spawn_subtopic|phasor_delegate_agents|subagent_supervisor|manage_subagents/i.test(
+        toolName
+      );
+    if (isPhasorOrchestrationTool) continue;
+
     const isSubagentLaunch =
-      /^(invoke_subagent|delegate_task|browser_subagent|subagent|agent|task|spawn_agent|dispatch_agent|phasor_spawn_worker)$/i.test(
+      /^(invoke_subagent|delegate_task|browser_subagent|subagent|agent|task|spawn_agent|dispatch_agent)$/i.test(
         toolName.trim()
       ) ||
-      /invoke_subagent|delegate_task|spawn_agent|dispatch_agent|phasor_spawn_worker/.test(toolName) ||
+      /invoke_subagent|delegate_task|spawn_agent|dispatch_agent/.test(toolName) ||
       stepType === 'subagent';
 
     if (isSubagentLaunch) {

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { EventNode } from '@phasor/protocol';
 import {
   classifyToolCall,
+  extractAllResultWrappedPhasorDelegations,
+  extractAllShellWrappedPhasorDelegations,
   extractResultWrappedPhasorDelegation,
   extractShellWrappedPhasorDelegation
 } from '../components/ExecutionTraceView';
@@ -169,5 +171,57 @@ describe('extractShellWrappedPhasorDelegation (OMP & shell-wrapped MCP calls)', 
     expect(classified.category).toBe('subagent');
     expect(classified.delegationMode).toBe('loop');
     expect(classified.delegatedTasks?.map((t) => t.agentId)).toEqual(['codex', 'claude']);
+  });
+
+  it('extracts ALL OMP CLI-flag phasor_spawn_worker calls from a single multi-line bash command', () => {
+    const ompCmd = `echo "PHASOR_TASK_ID=$PHASOR_TASK_ID"
+mcp__phasor_workbench_phasor_spawn_worker \\
+  --parentTaskId "$PHASOR_TASK_ID" \\
+  --title "agy-greeting" \\
+  --agentId "antigravity" \\
+  --worktreeMode "shared_parent" \\
+  --prompt "请简短友好地向用户打个招呼。"
+echo "---"
+mcp__phasor_workbench_phasor_spawn_worker \\
+  --parentTaskId "$PHASOR_TASK_ID" \\
+  --title "pi-greeting" \\
+  --agentId "pi" \\
+  --worktreeMode "shared_parent" \\
+  --prompt "请简短友好地向用户打个招呼。"`;
+
+    const all = extractAllShellWrappedPhasorDelegations(ompCmd);
+    expect(all).toHaveLength(2);
+    expect(all[0].toolName).toBe('phasor_spawn_worker');
+    expect(all[0].params.title).toBe('agy-greeting');
+    expect(all[0].params.agentId).toBe('antigravity');
+    expect(all[1].toolName).toBe('phasor_spawn_worker');
+    expect(all[1].params.title).toBe('pi-greeting');
+    expect(all[1].params.agentId).toBe('pi');
+  });
+
+  it('extracts ALL OpenCode execute tool_result metadata.toolCalls phasor_spawn_worker entries', () => {
+    const resultJson = JSON.stringify({
+      output: {
+        metadata: {
+          toolCalls: [
+            {
+              tool: 'phasor-workbench.phasor_spawn_worker',
+              status: 'completed',
+              input: { title: 'agy-greeting', agentId: 'antigravity', prompt: 'hi agy' }
+            },
+            {
+              tool: 'phasor-workbench.phasor_spawn_worker',
+              status: 'completed',
+              input: { title: 'pi-greeting', agentId: 'pi', prompt: 'hi pi' }
+            }
+          ]
+        }
+      }
+    });
+
+    const all = extractAllResultWrappedPhasorDelegations(resultJson);
+    expect(all).toHaveLength(2);
+    expect(all.map((c) => c.params.title)).toEqual(['agy-greeting', 'pi-greeting']);
+    expect(all.map((c) => c.params.agentId)).toEqual(['antigravity', 'pi']);
   });
 });

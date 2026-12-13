@@ -664,7 +664,7 @@ export const PHASOR_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'phasor_spawn_worker',
     description:
-      '[EXPLICIT SUB-TOPIC ONLY] Create a separate collaborating sub-topic (child task / split-pane workspace) for a worker agent. ONLY call this tool when the user EXPLICITLY asks to create/open a sub-topic (e.g. "创建子主题", "新建子主题", "开子主题", "分屏子主题", "create sub-topic"). For ALL other delegation requests (reviews, bug fixes, parallel/sequential tasks), ALWAYS use phasor_delegate_agents instead.',
+      '[EXPLICIT SUB-TOPIC ONLY] Create a separate collaborating sub-topic (child task / split-pane workspace) for a worker agent. ONLY call this tool when the user EXPLICITLY asks to create/open a sub-topic (e.g. "创建子主题", "新建子主题", "开子主题", "分屏子主题", "create sub-topic"). For ALL other delegation requests (reviews, bug fixes, parallel/sequential tasks), ALWAYS use phasor_delegate_agents instead. After spawning the requested sub-topics, briefly inform the user and END YOUR TURN immediately without polling phasor_list_workers or sleeping — Phasor will automatically deliver all reports and wake you when done.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1004,7 +1004,8 @@ async function executeToolCall(
           agentId: worker.activeAgentId,
           model: worker.activeModel,
           worktreeMode: worker.worktreeMode,
-          worktreePath: worker.worktreePath
+          worktreePath: worker.worktreePath,
+          note: 'Sub-topic worker started asynchronously. Do NOT poll phasor_list_workers or sleep — briefly tell the user what sub-topics were opened and end your turn immediately. Phasor will automatically deliver all workers\' reports and wake you up for final synthesis once all finish.'
         });
       } catch (err) {
         return toolError(err instanceof Error ? err.message : String(err));

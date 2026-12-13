@@ -13,7 +13,7 @@ export function buildCodexMcpConfigArgs(mcpServers?: AdapterMcpServerSpec[]): st
   if (!mcpServers || mcpServers.length === 0) return args;
 
   for (const server of mcpServers) {
-    const rawKey = (server.name || '').trim().replace(/[^a-zA-Z0-9_]/g, '_');
+    const rawKey = (server.name || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
     const key = rawKey && /^[a-zA-Z_]/.test(rawKey) ? rawKey : `srv_${rawKey || 'mcp'}`;
     if (!server.command) continue;
     args.push('-c', `mcp_servers.${key}.command=${JSON.stringify(server.command)}`);

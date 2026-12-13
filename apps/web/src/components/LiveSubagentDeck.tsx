@@ -468,11 +468,15 @@ export function LiveSubagentDeck({
 }
 
 export function DispatchedAgentsBanner({
+  coordinatorTask = null,
+  currentTaskId = null,
   childTasks,
   runsByTask,
   nodesByTask,
   onSelectTask
 }: {
+  coordinatorTask?: Task | null;
+  currentTaskId?: string | null;
   childTasks: Task[];
   runsByTask: Record<string, Run[]>;
   nodesByTask: Record<string, EventNode[]>;
@@ -481,11 +485,18 @@ export function DispatchedAgentsBanner({
   const { locale } = useI18n();
   const isZh = locale === 'zh';
 
-  if (childTasks.length === 0) return null;
+  if (!coordinatorTask && childTasks.length === 0) return null;
 
-  const runningChildren = childTasks.filter((ct) =>
-    (runsByTask[ct.id] ?? []).some((r) => r.status === 'running')
-  );
+  const displayTasks: Array<{ task: Task; isCoordinator: boolean }> = coordinatorTask
+    ? [
+        { task: coordinatorTask, isCoordinator: true },
+        ...childTasks.map((ct) => ({ task: ct, isCoordinator: false }))
+      ]
+    : childTasks.map((ct) => ({ task: ct, isCoordinator: false }));
+
+  const runningCount = displayTasks.filter(({ task: item }) =>
+    (runsByTask[item.id] ?? []).some((r) => r.status === 'running')
+  ).length;
 
   return (
     <div className="border-b border-slate-200/80 bg-gradient-to-r from-violet-50/60 via-white to-sky-50/50 px-4 py-2.5">
@@ -493,15 +504,19 @@ export function DispatchedAgentsBanner({
         <div className="flex items-center gap-1.5 font-semibold text-slate-800">
           <GitFork className="h-3.5 w-3.5 text-violet-600" />
           <span>
-            {isZh
-              ? `已派发协作 Agent / 子话题（${runningChildren.length} 运行中 / 共 ${childTasks.length} 个）`
-              : `Dispatched Agents & Sub-Topics (${runningChildren.length} active / ${childTasks.length} total)`}
+            {coordinatorTask
+              ? isZh
+                ? `协作主控与子主题（${runningCount} 运行中 / 主控 + ${childTasks.length} 个子主题）`
+                : `Coordinator & Sub-Topics (${runningCount} active / Coordinator + ${childTasks.length} sub-topics)`
+              : isZh
+                ? `已派发协作 Agent / 子主题（${runningCount} 运行中 / 共 ${childTasks.length} 个）`
+                : `Dispatched Agents & Sub-Topics (${runningCount} active / ${childTasks.length} total)`}
           </span>
         </div>
       </div>
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {childTasks.map((ct) => {
+        {displayTasks.map(({ task: ct, isCoordinator }) => {
           const runs = runsByTask[ct.id] ?? [];
           const activeRun = runs.find((r) => r.status === 'running');
           const latestRun = runs[runs.length - 1];
@@ -509,6 +524,7 @@ export function DispatchedAgentsBanner({
           const activity = summarizeLatestAgentActivity(nodes, isZh);
           const isRunning = Boolean(activeRun);
           const isFailed = !isRunning && latestRun?.status === 'failed';
+          const isCurrent = Boolean(currentTaskId && ct.id === currentTaskId);
 
           return (
             <button
@@ -516,9 +532,13 @@ export function DispatchedAgentsBanner({
               type="button"
               onClick={() => onSelectTask(ct.id)}
               className={`group flex flex-col justify-between rounded-xl border px-3 py-2 text-left transition ${
-                isRunning
-                  ? 'border-violet-300/90 bg-white shadow-2xs hover:border-violet-400'
-                  : 'border-slate-200/80 bg-white/85 hover:border-sky-300 hover:bg-white'
+                isCurrent
+                  ? 'border-sky-400 bg-sky-50/60 shadow-2xs ring-1 ring-sky-200/80'
+                  : isCoordinator
+                    ? 'border-indigo-200/90 bg-indigo-50/40 shadow-2xs hover:border-indigo-400 hover:bg-white'
+                    : isRunning
+                      ? 'border-violet-300/90 bg-white shadow-2xs hover:border-violet-400'
+                      : 'border-slate-200/80 bg-white/85 hover:border-sky-300 hover:bg-white'
               }`}
             >
               <div className="flex w-full items-center justify-between gap-2">
@@ -527,6 +547,16 @@ export function DispatchedAgentsBanner({
                   <span className="truncate text-[11.5px] font-semibold text-slate-900">
                     {ct.title}
                   </span>
+                  {isCoordinator && (
+                    <span className="shrink-0 rounded-full bg-indigo-100/90 px-1.5 py-0.2 text-[9px] font-semibold text-indigo-700">
+                      {isZh ? '主控' : 'Lead'}
+                    </span>
+                  )}
+                  {isCurrent && (
+                    <span className="shrink-0 rounded-full bg-sky-100 px-1.5 py-0.2 text-[9px] font-semibold text-sky-700">
+                      {isZh ? '当前' : 'Current'}
+                    </span>
+                  )}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   <span
@@ -552,7 +582,9 @@ export function DispatchedAgentsBanner({
                           ? '已完成'
                           : 'Done'}
                   </span>
-                  <ArrowUpRight className="h-3 w-3 text-slate-400 transition group-hover:text-sky-600" />
+                  {!isCurrent && (
+                    <ArrowUpRight className="h-3 w-3 text-slate-400 transition group-hover:text-sky-600" />
+                  )}
                 </div>
               </div>
 

@@ -2387,11 +2387,12 @@ export function WorkspaceFilesPane({
 
                 {/* Code / Rich Preview / Multimodal Media Body */}
                 {activeFileKind === 'image' ? (
-                  <div className="flex flex-1 items-center justify-center overflow-auto bg-[radial-gradient(#e2e8f0_1px,transparent_1px)] [background-size:16px_16px] p-6">
+                  <div className="flex min-h-0 flex-1 overflow-hidden">
                     <InlineImageCard
                       src={activeMediaUrl}
                       alt={activePath.split('/').pop() ?? activePath}
                       rawPath={activePath}
+                      fillPane
                       isZh={isZh}
                     />
                   </div>
@@ -2478,14 +2479,20 @@ export function WorkspaceFilesPane({
                     </div>
                   </div>
                 ) : fileViewMode === 'preview' && activeFileKind === 'svg' ? (
-                  <div className="flex-1 overflow-auto bg-white p-4">
-                    <SvgPreviewBlock code={activeContent} isZh={isZh} />
+                  <div className="flex min-h-0 flex-1 overflow-hidden bg-white">
+                    <SvgPreviewBlock code={activeContent} fillHeight isZh={isZh} />
                   </div>
                 ) : fileViewMode === 'preview' && activeFileKind === 'csv' ? (
                   <CsvTablePreview content={activeContent} filePath={activePath} isZh={isZh} />
                 ) : fileViewMode === 'preview' && activeFileKind === 'html' ? (
-                  <div className="flex-1 overflow-auto bg-white p-3">
-                    <HtmlWidgetPreviewBlock code={activeContent} lang="html" defaultPreview isZh={isZh} />
+                  <div className="flex min-h-0 flex-1 overflow-hidden bg-white">
+                    <HtmlWidgetPreviewBlock
+                      code={activeContent}
+                      lang="html"
+                      defaultPreview
+                      fillHeight
+                      isZh={isZh}
+                    />
                   </div>
                 ) : fileViewMode === 'preview' && activeFileKind === 'structured' ? (
                   <StructuredDataPreview
@@ -2494,10 +2501,11 @@ export function WorkspaceFilesPane({
                     isZh={isZh}
                   />
                 ) : fileViewMode === 'preview' && activeFileKind === 'jsx' ? (
-                  <div className="flex-1 overflow-auto bg-white p-3">
+                  <div className="flex min-h-0 flex-1 overflow-hidden bg-white">
                     <JsxWidgetPreview
                       code={activeContent}
                       lang={activePath.toLowerCase().endsWith('.jsx') ? 'jsx' : 'tsx'}
+                      fillHeight
                       isZh={isZh}
                     />
                   </div>

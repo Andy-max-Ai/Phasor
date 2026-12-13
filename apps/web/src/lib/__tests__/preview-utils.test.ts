@@ -156,4 +156,17 @@ describe('previewUtils', () => {
     expect(entries[0]?.size).toBe(3);
     expect(new TextDecoder().decode(entries[0]?.data)).toBe('hi!');
   });
+
+  it('prevents auto-stretch loops in inline HTML widgets and omits height reporter in fullscreen mode', () => {
+    const fullDoc = '<!doctype html><html><head><style>body{min-height:100vh}</style></head><body><div>Card</div></body></html>';
+    const inlineHtml = buildSandboxedWidgetSrcDoc(fullDoc, 'w-inline', { mode: 'inline' });
+    expect(inlineHtml).toContain('data-phasor-inline-reset');
+    expect(inlineHtml).toContain('min-height: 0 !important');
+    expect(inlineHtml).toContain('phasor-widget-height');
+    expect(inlineHtml).not.toContain('doc.scrollHeight');
+
+    const fullscreenHtml = buildSandboxedWidgetSrcDoc(fullDoc, 'w-full', { mode: 'fullscreen' });
+    expect(fullscreenHtml).not.toContain('data-phasor-inline-reset');
+    expect(fullscreenHtml).not.toContain('phasor-widget-height');
+  });
 });

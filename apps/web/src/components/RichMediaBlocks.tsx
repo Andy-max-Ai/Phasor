@@ -11,18 +11,23 @@ import {
   Film,
   Image as ImageIcon,
   Maximize2,
+  Monitor,
   Music,
   Pin,
-  Save,
   RefreshCw,
+  RotateCcw,
+  Save,
   Search,
+  Smartphone,
   Sparkles,
   Table2,
+  Tablet,
   X,
   ZoomIn,
   ZoomOut
 } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   buildSandboxedWidgetSrcDoc,
   parseCsvTable,
@@ -108,6 +113,65 @@ function downloadBlobText(content: string, filename: string, mimeType: string) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function PreviewModalPortal({
+  open,
+  onClose,
+  title,
+  toolbar,
+  children,
+  maxWidthClass = 'max-w-[94vw]'
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: ReactNode;
+  toolbar?: ReactNode;
+  children: ReactNode;
+  maxWidthClass?: string;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
+  if (!open || typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm sm:p-6"
+      onClick={onClose}
+    >
+      <div
+        className={`flex h-[90vh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_24px_70px_-15px_rgba(15,23,42,0.28)]`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-[#F8FAFC] px-4 py-2.5 text-xs">
+          <div className="flex min-w-0 items-center gap-2 font-semibold text-slate-800">{title}</div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {toolbar}
+            <button
+              type="button"
+              onClick={onClose}
+              title="Esc"
+              className="ml-1 rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-900"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
+      </div>
+    </div>,
+    document.body
+  );
 }
 
 export function MermaidDiagramBlock({
@@ -266,64 +330,65 @@ export function MermaidDiagramBlock({
         )}
       </div>
 
-      {fullscreen && svg && (
+      <PreviewModalPortal
+        open={Boolean(fullscreen && svg)}
+        onClose={() => setFullscreen(false)}
+        title={isZh ? 'Mermaid 流程图预览' : 'Mermaid Diagram Preview'}
+        toolbar={
+          <>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(0.4, +(z - 0.2).toFixed(2)))}
+              title={isZh ? '缩小' : 'Zoom out'}
+              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-100"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom(1)}
+              title={isZh ? '重置 100%' : 'Reset 100%'}
+              className="w-12 rounded-lg border border-slate-200 bg-white py-1 text-center font-mono text-[11px] text-slate-700 transition hover:bg-slate-100"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(3, +(z + 0.2).toFixed(2)))}
+              title={isZh ? '放大' : 'Zoom in'}
+              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-100"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+            {svg && (
+              <button
+                type="button"
+                onClick={() => downloadBlobText(svg, `diagram-${Date.now()}.svg`, 'image/svg+xml')}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:bg-slate-100"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>{isZh ? '导出 SVG' : 'Export SVG'}</span>
+              </button>
+            )}
+          </>
+        }
+      >
         <div
-          className="fixed inset-0 z-50 flex flex-col bg-slate-950/65 p-5 backdrop-blur-xs"
-          onClick={() => setFullscreen(false)}
+          onWheel={(e) => {
+            if (e.ctrlKey || e.metaKey) {
+              e.preventDefault();
+              setZoom((z) => Math.max(0.4, Math.min(3, +(z + (e.deltaY < 0 ? 0.15 : -0.15)).toFixed(2))));
+            }
+          }}
+          className="flex flex-1 items-start justify-center overflow-auto bg-[radial-gradient(#e2e8f0_1px,transparent_1px)] bg-[#F8FAFC] [background-size:18px_18px] p-8"
         >
           <div
-            className="mx-auto flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
-              <span className="font-semibold text-slate-800">
-                {isZh ? 'Mermaid 流程图预览' : 'Mermaid Diagram Preview'}
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.max(0.4, +(z - 0.2).toFixed(2)))}
-                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
-                >
-                  <ZoomOut className="h-3.5 w-3.5" />
-                </button>
-                <span className="w-12 text-center font-mono text-[11px] text-slate-600">
-                  {Math.round(zoom * 100)}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.min(3, +(z + 0.2).toFixed(2)))}
-                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
-                >
-                  <ZoomIn className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => downloadBlobText(svg, `diagram-${Date.now()}.svg`, 'image/svg+xml')}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>{isZh ? '导出 SVG' : 'Export SVG'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFullscreen(false)}
-                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/70 hover:text-slate-900"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-            <div className="flex-1 overflow-auto bg-white p-6">
-              <div
-                style={{ transform: `scale(${zoom})`, transformOrigin: 'top center' }}
-                className="flex min-w-0 justify-center transition-transform duration-150 [&_svg]:max-w-none"
-                dangerouslySetInnerHTML={{ __html: svg }}
-              />
-            </div>
-          </div>
+            style={{ transform: `scale(${zoom})`, transformOrigin: 'top center' }}
+            className="rounded-xl border border-slate-200/80 bg-white p-6 shadow-xs transition-transform duration-150 [&_svg]:max-w-none"
+            dangerouslySetInnerHTML={{ __html: svg ?? '' }}
+          />
         </div>
-      )}
+      </PreviewModalPortal>
       <ContextMenu
         open={Boolean(ctxMenu)}
         x={ctxMenu?.x ?? 0}
@@ -398,13 +463,18 @@ export function MermaidDiagramBlock({
 
 export function SvgPreviewBlock({
   code,
+  fillHeight = false,
   isZh = true
 }: {
   code: string;
+  fillHeight?: boolean;
   isZh?: boolean;
 }) {
   const [tab, setTab] = useState<'preview' | 'code'>('preview');
   const [copied, setCopied] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [bgMode, setBgMode] = useState<'dot' | 'light' | 'dark'>('dot');
   const safeSvg = useMemo(() => sanitizeSvgMarkup(code), [code]);
   const selectedTaskId = usePhasorStore((s) => s.selectedTaskId);
   const pinPreviewToCanvas = usePhasorStore((s) => s.pinPreviewToCanvas);
@@ -420,73 +490,196 @@ export function SvgPreviewBlock({
     }
   };
 
+  const stageBgClass =
+    bgMode === 'dark'
+      ? 'bg-slate-900'
+      : bgMode === 'light'
+        ? 'bg-white'
+        : 'bg-[#F8FAFC] bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:16px_16px]';
+
   return (
-    <div
-      onContextMenu={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setCtxMenu({ x: e.clientX, y: e.clientY, data: null });
-      }}
-      className="my-2.5 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs"
-    >
-      <div className="flex items-center justify-between gap-2 border-b border-slate-200/75 bg-slate-50/90 px-3 py-1.5 text-[11px] text-slate-500">
-        <div className="flex items-center gap-2">
-          <span className="font-mono font-semibold text-violet-600 uppercase">SVG</span>
-          <div className="inline-flex items-center rounded-lg border border-slate-200/90 bg-white p-0.5 text-[10px]">
+    <>
+      <div
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setCtxMenu({ x: e.clientX, y: e.clientY, data: null });
+        }}
+        className={
+          fillHeight
+            ? 'flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white'
+            : 'my-2.5 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs'
+        }
+      >
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200/75 bg-slate-50/90 px-3 py-1.5 text-[11px] text-slate-500">
+          <div className="flex items-center gap-2">
+            <span className="font-mono font-semibold text-violet-600 uppercase">SVG</span>
+            <div className="inline-flex items-center rounded-lg border border-slate-200/90 bg-white p-0.5 text-[10px]">
+              <button
+                type="button"
+                onClick={() => setTab('preview')}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
+                  tab === 'preview' ? 'bg-violet-50 text-violet-700' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Eye className="h-3 w-3" />
+                <span>{isZh ? '预览' : 'Preview'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('code')}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
+                  tab === 'code' ? 'bg-slate-100 text-slate-900' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Code2 className="h-3 w-3" />
+                <span>{isZh ? '源码' : 'Code'}</span>
+              </button>
+            </div>
+          </div>
+          <div className="flex items-center gap-1">
+            {tab === 'preview' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setZoom(1);
+                  setFullscreen(true);
+                }}
+                title={isZh ? '放大查看' : 'Expand fullscreen'}
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
+              >
+                <Maximize2 className="h-3 w-3" />
+                <span>{isZh ? '放大' : 'Expand'}</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setTab('preview')}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
-                tab === 'preview' ? 'bg-violet-50 text-violet-700' : 'text-slate-500 hover:text-slate-800'
-              }`}
+              onClick={() => downloadBlobText(safeSvg, `graphic-${Date.now()}.svg`, 'image/svg+xml')}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
             >
-              <Eye className="h-3 w-3" />
-              <span>{isZh ? '预览' : 'Preview'}</span>
+              <Download className="h-3 w-3" />
+              <span>SVG</span>
             </button>
             <button
               type="button"
-              onClick={() => setTab('code')}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
-                tab === 'code' ? 'bg-slate-100 text-slate-900' : 'text-slate-500 hover:text-slate-800'
-              }`}
+              onClick={() => void handleCopy()}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
             >
-              <Code2 className="h-3 w-3" />
-              <span>{isZh ? '源码' : 'Code'}</span>
+              {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+              <span>{copied ? (isZh ? '已复制' : 'Copied') : isZh ? '复制' : 'Copy'}</span>
             </button>
           </div>
         </div>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => downloadBlobText(safeSvg, `graphic-${Date.now()}.svg`, 'image/svg+xml')}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
+
+        {tab === 'preview' ? (
+          <div
+            onClick={() => {
+              if (!fillHeight) {
+                setZoom(1);
+                setFullscreen(true);
+              }
+            }}
+            className={`flex items-center justify-center overflow-auto bg-[radial-gradient(#e2e8f0_1px,transparent_1px)] [background-size:14px_14px] p-5 ${
+              fillHeight ? 'min-h-0 flex-1' : 'cursor-zoom-in'
+            }`}
           >
-            <Download className="h-3 w-3" />
-            <span>SVG</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleCopy()}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
+            <div
+              className={`flex max-w-full justify-center [&_svg]:h-auto [&_svg]:max-w-full ${
+                fillHeight ? '[&_svg]:max-h-full' : '[&_svg]:max-h-[420px]'
+              }`}
+              dangerouslySetInnerHTML={{ __html: safeSvg }}
+            />
+          </div>
+        ) : (
+          <pre
+            className={`overflow-auto bg-slate-50/70 p-3 font-mono text-[12px] leading-relaxed text-slate-800 ${
+              fillHeight ? 'min-h-0 flex-1' : 'max-h-[460px]'
+            }`}
           >
-            {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-            <span>{copied ? (isZh ? '已复制' : 'Copied') : isZh ? '复制' : 'Copy'}</span>
-          </button>
-        </div>
+            <code>{code}</code>
+          </pre>
+        )}
       </div>
 
-      {tab === 'preview' ? (
-        <div className="flex items-center justify-center overflow-auto bg-[radial-gradient(#e2e8f0_1px,transparent_1px)] [background-size:14px_14px] p-5">
+      <PreviewModalPortal
+        open={fullscreen}
+        onClose={() => setFullscreen(false)}
+        title={isZh ? 'SVG 图形预览' : 'SVG Graphic Preview'}
+        toolbar={
+          <>
+            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[10.5px]">
+              {(['dot', 'light', 'dark'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setBgMode(mode)}
+                  className={`rounded-md px-2 py-0.5 font-medium transition ${
+                    bgMode === mode ? 'bg-violet-50 text-violet-700' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {mode === 'dot'
+                    ? isZh
+                      ? '点阵'
+                      : 'Grid'
+                    : mode === 'light'
+                      ? isZh
+                        ? '浅白'
+                        : 'Light'
+                      : isZh
+                        ? '深色'
+                        : 'Dark'}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(0.25, +(z - 0.25).toFixed(2)))}
+              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-100"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom(1)}
+              className="w-12 rounded-lg border border-slate-200 bg-white py-1 text-center font-mono text-[11px] text-slate-700 transition hover:bg-slate-100"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(4, +(z + 0.25).toFixed(2)))}
+              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-100"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadBlobText(safeSvg, `graphic-${Date.now()}.svg`, 'image/svg+xml')}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:bg-slate-100"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>{isZh ? '导出 SVG' : 'Export SVG'}</span>
+            </button>
+          </>
+        }
+      >
+        <div
+          onWheel={(e) => {
+            if (e.ctrlKey || e.metaKey) {
+              e.preventDefault();
+              setZoom((z) => Math.max(0.25, Math.min(4, +(z + (e.deltaY < 0 ? 0.15 : -0.15)).toFixed(2))));
+            }
+          }}
+          className={`flex flex-1 items-center justify-center overflow-auto p-8 ${stageBgClass}`}
+        >
           <div
-            className="flex max-w-full justify-center [&_svg]:max-h-[420px] [&_svg]:max-w-full"
+            style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
+            className="flex max-h-full max-w-full items-center justify-center transition-transform duration-150 [&_svg]:h-auto [&_svg]:max-h-[76vh] [&_svg]:max-w-[82vw]"
             dangerouslySetInnerHTML={{ __html: safeSvg }}
           />
         </div>
-      ) : (
-        <pre className="overflow-x-auto bg-slate-50/70 p-3 font-mono text-[12px] leading-relaxed text-slate-800">
-          <code>{code}</code>
-        </pre>
-      )}
+      </PreviewModalPortal>
+
       <ContextMenu
         open={Boolean(ctxMenu)}
         x={ctxMenu?.x ?? 0}
@@ -506,6 +699,15 @@ export function SvgPreviewBlock({
                 previewLang: 'svg',
                 sourceTaskId: selectedTaskId
               })
+          },
+          {
+            id: 'svg-fullscreen',
+            label: isZh ? '全屏放大查看' : 'View Fullscreen',
+            icon: <Maximize2 className="h-3.5 w-3.5 text-sky-600" />,
+            onSelect: () => {
+              setZoom(1);
+              setFullscreen(true);
+            }
           },
           {
             id: 'svg-toggle-tab',
@@ -538,7 +740,7 @@ export function SvgPreviewBlock({
             : [])
         ]}
       />
-    </div>
+    </>
   );
 }
 
@@ -546,22 +748,27 @@ export function HtmlWidgetPreviewBlock({
   code,
   lang = 'html-preview',
   defaultPreview = true,
+  fillHeight = false,
   isStreaming = false,
   isZh = true
 }: {
   code: string;
   lang?: string;
   defaultPreview?: boolean;
+  fillHeight?: boolean;
   isStreaming?: boolean;
   isZh?: boolean;
 }) {
   const widgetId = useId();
   const [tab, setTab] = useState<'preview' | 'code'>(defaultPreview ? 'preview' : 'code');
   const userToggledTabRef = useRef(false);
-  const [height, setHeight] = useState<number>(220);
+  const [height, setHeight] = useState<number>(240);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [copied, setCopied] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [modalViewport, setModalViewport] = useState<'auto' | 'desktop' | 'tablet' | 'mobile'>('auto');
+  const [modalZoom, setModalZoom] = useState(1);
+  const [modalTab, setModalTab] = useState<'preview' | 'code'>('preview');
   const selectedTaskId = usePhasorStore((s) => s.selectedTaskId);
   const pinPreviewToCanvas = usePhasorStore((s) => s.pinPreviewToCanvas);
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState<null> | null>(null);
@@ -574,22 +781,28 @@ export function HtmlWidgetPreviewBlock({
     }
   }, [defaultPreview]);
 
-  const srcDoc = useMemo(
-    () => buildSandboxedWidgetSrcDoc(code, widgetId),
+  const inlineSrcDoc = useMemo(
+    () => buildSandboxedWidgetSrcDoc(code, widgetId, { mode: fillHeight ? 'fullscreen' : 'inline' }),
+    [code, widgetId, fillHeight]
+  );
+
+  const fullscreenSrcDoc = useMemo(
+    () => buildSandboxedWidgetSrcDoc(code, `${widgetId}-full`, { mode: 'fullscreen' }),
     [code, widgetId]
   );
 
   useEffect(() => {
+    if (fillHeight) return;
     const onMessage = (evt: MessageEvent) => {
       const data = evt.data as { type?: string; id?: string; height?: number } | null;
       if (data?.type === 'phasor-widget-height' && data.id === widgetId && typeof data.height === 'number') {
-        const clamped = Math.max(96, Math.min(760, Math.ceil(data.height) + 8));
-        setHeight(clamped);
+        const clamped = Math.max(120, Math.min(640, Math.ceil(data.height)));
+        setHeight((prev) => (Math.abs(prev - clamped) > 2 ? clamped : prev));
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [widgetId]);
+  }, [widgetId, fillHeight]);
 
   const handleCopy = async () => {
     try {
@@ -601,6 +814,15 @@ export function HtmlWidgetPreviewBlock({
     }
   };
 
+  const modalFrameWidth =
+    modalViewport === 'mobile'
+      ? 390
+      : modalViewport === 'tablet'
+        ? 768
+        : modalViewport === 'desktop'
+          ? 1080
+          : null;
+
   return (
     <>
       <div
@@ -609,9 +831,13 @@ export function HtmlWidgetPreviewBlock({
           e.stopPropagation();
           setCtxMenu({ x: e.clientX, y: e.clientY, data: null });
         }}
-        className="my-2.5 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs"
+        className={
+          fillHeight
+            ? 'flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white'
+            : 'my-2.5 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs'
+        }
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/75 bg-slate-50/90 px-3 py-1.5 text-[11px] text-slate-500">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200/75 bg-slate-50/90 px-3 py-1.5 text-[11px] text-slate-500">
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1 font-mono font-semibold text-sky-600 uppercase">
               <Sparkles className="h-3 w-3" />
@@ -660,7 +886,12 @@ export function HtmlWidgetPreviewBlock({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setFullscreen(true)}
+                  onClick={() => {
+                    setModalViewport('auto');
+                    setModalZoom(1);
+                    setModalTab('preview');
+                    setFullscreen(true);
+                  }}
                   title={isZh ? '全屏预览' : 'Fullscreen preview'}
                   className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
                 >
@@ -683,57 +914,169 @@ export function HtmlWidgetPreviewBlock({
         {tab === 'preview' && !isStreaming ? (
           <iframe
             key={`${widgetId}-${reloadNonce}`}
-            srcDoc={srcDoc}
+            srcDoc={inlineSrcDoc}
             sandbox="allow-scripts"
             title="Phasor Interactive Preview"
-            style={{ height: `${height}px` }}
-            className="block w-full border-0 bg-white transition-[height] duration-150"
+            style={fillHeight ? undefined : { height: `${height}px` }}
+            className={
+              fillHeight
+                ? 'block min-h-0 w-full flex-1 border-0 bg-white'
+                : 'block w-full border-0 bg-white transition-[height] duration-150'
+            }
           />
         ) : (
-          <div className="bg-slate-50/70">
+          <div className={fillHeight ? 'flex min-h-0 flex-1 flex-col bg-slate-50/70' : 'bg-slate-50/70'}>
             {tab === 'preview' && isStreaming && (
               <div className="flex items-center gap-1.5 border-b border-slate-200/70 bg-sky-50/60 px-3 py-1 text-[10.5px] text-sky-700">
                 <Sparkles className="h-3 w-3 animate-pulse" />
                 <span>{isZh ? '交互组件生成中，完成后自动渲染...' : 'Generating interactive preview...'}</span>
               </div>
             )}
-            <pre className="overflow-x-auto p-3 font-mono text-[12px] leading-relaxed text-slate-800">
+            <pre
+              className={`overflow-auto p-3 font-mono text-[12px] leading-relaxed text-slate-800 ${
+                fillHeight ? 'min-h-0 flex-1' : 'max-h-[460px]'
+              }`}
+            >
               <code>{code}</code>
             </pre>
           </div>
         )}
       </div>
 
-      {fullscreen && (
-        <div
-          className="fixed inset-0 z-50 flex flex-col bg-slate-950/65 p-5 backdrop-blur-xs"
-          onClick={() => setFullscreen(false)}
-        >
-          <div
-            className="mx-auto flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
-              <span className="font-semibold text-slate-800">
-                {isZh ? '交互式 UI 预览（沙箱隔离）' : 'Interactive UI Preview (Sandboxed)'}
-              </span>
+      <PreviewModalPortal
+        open={fullscreen}
+        onClose={() => setFullscreen(false)}
+        title={
+          <>
+            <Sparkles className="h-3.5 w-3.5 text-sky-600" />
+            <span>{isZh ? '交互式 UI 预览（沙箱隔离）' : 'Interactive UI Preview (Sandboxed)'}</span>
+          </>
+        }
+        toolbar={
+          <>
+            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[10.5px]">
               <button
                 type="button"
-                onClick={() => setFullscreen(false)}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/70 hover:text-slate-900"
+                onClick={() => setModalTab('preview')}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
+                  modalTab === 'preview' ? 'bg-sky-50 text-sky-700' : 'text-slate-500 hover:text-slate-800'
+                }`}
               >
-                <X className="h-4 w-4" />
+                <Eye className="h-3 w-3" />
+                <span>{isZh ? '预览' : 'Preview'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalTab('code')}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
+                  modalTab === 'code' ? 'bg-slate-100 text-slate-900' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Code2 className="h-3 w-3" />
+                <span>{isZh ? '源码' : 'Code'}</span>
               </button>
             </div>
-            <iframe
-              srcDoc={srcDoc}
-              sandbox="allow-scripts"
-              title="Phasor Fullscreen Interactive Preview"
-              className="w-full flex-1 border-0 bg-white"
-            />
+            {modalTab === 'preview' && (
+              <>
+                <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[10.5px]">
+                  {(
+                    [
+                      { id: 'auto', label: isZh ? '自适应' : 'Auto', icon: null },
+                      { id: 'desktop', label: '1080', icon: <Monitor className="h-3 w-3" /> },
+                      { id: 'tablet', label: '768', icon: <Tablet className="h-3 w-3" /> },
+                      { id: 'mobile', label: '390', icon: <Smartphone className="h-3 w-3" /> }
+                    ] as const
+                  ).map((vp) => (
+                    <button
+                      key={vp.id}
+                      type="button"
+                      onClick={() => setModalViewport(vp.id)}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
+                        modalViewport === vp.id
+                          ? 'bg-sky-50 text-sky-700'
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      {vp.icon}
+                      <span>{vp.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModalZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))}
+                  title={isZh ? '缩小' : 'Zoom out'}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-100"
+                >
+                  <ZoomOut className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalZoom(1)}
+                  title={isZh ? '重置 100%' : 'Reset 100%'}
+                  className="w-11 rounded-lg border border-slate-200 bg-white py-1 text-center font-mono text-[11px] text-slate-700 transition hover:bg-slate-100"
+                >
+                  {Math.round(modalZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalZoom((z) => Math.min(1.5, +(z + 0.1).toFixed(2)))}
+                  title={isZh ? '放大' : 'Zoom in'}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-100"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReloadNonce((n) => n + 1)}
+                  title={isZh ? '重新加载' : 'Reload'}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-100"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => downloadBlobText(code, `preview-${Date.now()}.html`, 'text/html')}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:bg-slate-100"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>HTML</span>
+            </button>
+          </>
+        }
+      >
+        {modalTab === 'code' ? (
+          <pre className="min-h-0 flex-1 overflow-auto bg-[#FAFBFD] p-4 font-mono text-[12px] leading-relaxed text-slate-800">
+            <code>{code}</code>
+          </pre>
+        ) : (
+          <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[#F5F6F8] bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:18px_18px] p-4 sm:p-6">
+            <div
+              style={{
+                width: modalFrameWidth ? `${modalFrameWidth}px` : '100%',
+                height: '100%',
+                transform: modalZoom === 1 ? undefined : `scale(${modalZoom})`,
+                transformOrigin: 'top center'
+              }}
+              className={`flex flex-col overflow-hidden bg-white transition-[width,transform] duration-150 ${
+                modalFrameWidth
+                  ? 'max-w-full rounded-xl border border-slate-200/90 shadow-lg'
+                  : 'rounded-xl border border-slate-200/80 shadow-sm'
+              }`}
+            >
+              <iframe
+                key={`${widgetId}-full-${reloadNonce}`}
+                srcDoc={fullscreenSrcDoc}
+                sandbox="allow-scripts"
+                title="Phasor Fullscreen Interactive Preview"
+                className="h-full w-full flex-1 border-0 bg-white"
+              />
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </PreviewModalPortal>
       <ContextMenu
         open={Boolean(ctxMenu)}
         x={ctxMenu?.x ?? 0}
@@ -808,18 +1151,24 @@ export function InlineImageCard({
   src,
   alt,
   rawPath,
+  fillPane = false,
   onOpenFile,
   isZh = true
 }: {
   src: string;
   alt?: string;
   rawPath?: string;
+  fillPane?: boolean;
   onOpenFile?: (filePath: string) => void;
   isZh?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
   const [lightbox, setLightbox] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [bgMode, setBgMode] = useState<'checker' | 'light' | 'dark'>('checker');
+  const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
 
   if (failed) {
     return (
@@ -830,29 +1179,63 @@ export function InlineImageCard({
     );
   }
 
+  const openLightbox = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setLightbox(true);
+  };
+
+  const resetView = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  };
+
+  const stageBgClass =
+    bgMode === 'dark'
+      ? 'bg-slate-900'
+      : bgMode === 'light'
+        ? 'bg-white'
+        : 'bg-[#F8FAFC] bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:16px_16px]';
+
   return (
     <>
-      <figure className="my-2.5 inline-block max-w-full overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs">
-        <div className="group relative bg-slate-50/60">
+      <figure
+        className={
+          fillPane
+            ? 'flex h-full w-full flex-col overflow-hidden bg-white'
+            : 'my-2.5 inline-block max-w-full overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs'
+        }
+      >
+        <div
+          className={
+            fillPane
+              ? 'group relative flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[#F8FAFC] bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:16px_16px] p-4'
+              : 'group relative bg-slate-50/60'
+          }
+        >
           <img
             src={src}
             alt={alt || 'Generated image'}
             onError={() => setFailed(true)}
-            onClick={() => {
-              setZoom(1);
-              setLightbox(true);
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                setNaturalSize({ w: img.naturalWidth, h: img.naturalHeight });
+              }
             }}
-            className="block max-h-[420px] max-w-full cursor-zoom-in object-contain"
+            onClick={openLightbox}
+            className={
+              fillPane
+                ? 'block max-h-full max-w-full cursor-zoom-in rounded-lg object-contain shadow-xs'
+                : 'block max-h-[420px] max-w-full cursor-zoom-in object-contain'
+            }
           />
           <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 transition group-hover:opacity-100">
             <button
               type="button"
-              onClick={() => {
-                setZoom(1);
-                setLightbox(true);
-              }}
+              onClick={openLightbox}
               title={isZh ? '放大预览' : 'Zoom'}
-              className="rounded-lg bg-slate-900/75 p-1.5 text-white shadow-sm backdrop-blur-xs hover:bg-slate-900"
+              className="rounded-lg bg-white/90 p-1.5 text-slate-700 shadow-sm ring-1 ring-slate-200/80 backdrop-blur-xs hover:bg-white hover:text-slate-950"
             >
               <Maximize2 className="h-3.5 w-3.5" />
             </button>
@@ -860,83 +1243,163 @@ export function InlineImageCard({
               href={src}
               download={alt || 'image'}
               title={isZh ? '下载图片' : 'Download'}
-              className="rounded-lg bg-slate-900/75 p-1.5 text-white shadow-sm backdrop-blur-xs hover:bg-slate-900"
+              className="rounded-lg bg-white/90 p-1.5 text-slate-700 shadow-sm ring-1 ring-slate-200/80 backdrop-blur-xs hover:bg-white hover:text-slate-950"
             >
               <Download className="h-3.5 w-3.5" />
             </a>
           </div>
         </div>
-        {(alt || (rawPath && onOpenFile)) && (
-          <figcaption className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-3 py-1.5 text-[11px] text-slate-500">
+        {(alt || naturalSize || (rawPath && onOpenFile)) && (
+          <figcaption className="flex shrink-0 items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-3 py-1.5 text-[11px] text-slate-500">
             <span className="truncate">{alt || rawPath}</span>
-            {rawPath && onOpenFile && !/^https?:\/\//i.test(rawPath) && (
-              <button
-                type="button"
-                onClick={() => onOpenFile(rawPath)}
-                className="shrink-0 text-[10.5px] font-medium text-sky-600 hover:underline"
-              >
-                {isZh ? '在文件面板查看' : 'Open in Files'}
-              </button>
-            )}
+            <div className="flex shrink-0 items-center gap-2">
+              {naturalSize && (
+                <span className="font-mono text-[10px] text-slate-400">
+                  {naturalSize.w} × {naturalSize.h}
+                </span>
+              )}
+              {rawPath && onOpenFile && !/^https?:\/\//i.test(rawPath) && (
+                <button
+                  type="button"
+                  onClick={() => onOpenFile(rawPath)}
+                  className="text-[10.5px] font-medium text-sky-600 hover:underline"
+                >
+                  {isZh ? '在文件面板查看' : 'Open in Files'}
+                </button>
+              )}
+            </div>
           </figcaption>
         )}
       </figure>
 
-      {lightbox && (
+      <PreviewModalPortal
+        open={lightbox}
+        onClose={() => setLightbox(false)}
+        title={
+          <>
+            <ImageIcon className="h-3.5 w-3.5 shrink-0 text-sky-600" />
+            <span className="truncate">{alt || rawPath || (isZh ? '图片预览' : 'Image Preview')}</span>
+            {naturalSize && (
+              <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-normal text-slate-500">
+                {naturalSize.w} × {naturalSize.h}
+              </span>
+            )}
+          </>
+        }
+        toolbar={
+          <>
+            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[10.5px]">
+              {(['checker', 'light', 'dark'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setBgMode(mode)}
+                  className={`rounded-md px-2 py-0.5 font-medium transition ${
+                    bgMode === mode ? 'bg-sky-50 text-sky-700' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {mode === 'checker'
+                    ? isZh
+                      ? '点阵'
+                      : 'Grid'
+                    : mode === 'light'
+                      ? isZh
+                        ? '浅白'
+                        : 'Light'
+                      : isZh
+                        ? '深色'
+                        : 'Dark'}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(0.25, +(z - 0.25).toFixed(2)))}
+              title={isZh ? '缩小' : 'Zoom out'}
+              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-100"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={resetView}
+              title={isZh ? '重置 100%' : 'Reset 100%'}
+              className="w-12 rounded-lg border border-slate-200 bg-white py-1 text-center font-mono text-[11px] text-slate-700 transition hover:bg-slate-100"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(4, +(z + 0.25).toFixed(2)))}
+              title={isZh ? '放大' : 'Zoom in'}
+              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-100"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+            {(zoom !== 1 || pan.x !== 0 || pan.y !== 0) && (
+              <button
+                type="button"
+                onClick={resetView}
+                title={isZh ? '重置视图' : 'Reset view'}
+                className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-100"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <a
+              href={src}
+              download={alt || 'image'}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:bg-slate-100"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>{isZh ? '下载' : 'Download'}</span>
+            </a>
+          </>
+        }
+      >
         <div
-          className="fixed inset-0 z-50 flex flex-col bg-slate-950/75 p-5 backdrop-blur-xs"
-          onClick={() => setLightbox(false)}
+          onWheel={(e) => {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.15 : -0.15;
+            setZoom((z) => {
+              const next = Math.max(0.25, Math.min(4, +(z + delta).toFixed(2)));
+              if (next <= 1) setPan({ x: 0, y: 0 });
+              return next;
+            });
+          }}
+          onMouseDown={(e) => {
+            if (zoom <= 1) return;
+            dragRef.current = { startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y };
+          }}
+          onMouseMove={(e) => {
+            if (!dragRef.current) return;
+            setPan({
+              x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
+              y: dragRef.current.origY + (e.clientY - dragRef.current.startY)
+            });
+          }}
+          onMouseUp={() => {
+            dragRef.current = null;
+          }}
+          onMouseLeave={() => {
+            dragRef.current = null;
+          }}
+          className={`flex flex-1 items-center justify-center overflow-hidden p-6 select-none ${stageBgClass} ${
+            zoom > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+          }`}
         >
-          <div
-            className="mx-auto flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-700/60 bg-slate-900 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5 text-xs text-slate-200">
-              <span className="truncate font-medium">{alt || rawPath || 'Image Preview'}</span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.max(0.25, +(z - 0.25).toFixed(2)))}
-                  className="rounded-lg bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
-                >
-                  <ZoomOut className="h-3.5 w-3.5" />
-                </button>
-                <span className="w-12 text-center font-mono text-[11px]">{Math.round(zoom * 100)}%</span>
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.min(4, +(z + 0.25).toFixed(2)))}
-                  className="rounded-lg bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
-                >
-                  <ZoomIn className="h-3.5 w-3.5" />
-                </button>
-                <a
-                  href={src}
-                  download={alt || 'image'}
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-100 hover:bg-slate-700"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>{isZh ? '下载' : 'Download'}</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setLightbox(false)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-            <div className="flex flex-1 items-center justify-center overflow-auto p-6">
-              <img
-                src={src}
-                alt={alt || 'Zoomed image'}
-                style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
-                className="max-h-full max-w-full object-contain transition-transform duration-150"
-              />
-            </div>
-          </div>
+          <img
+            src={src}
+            alt={alt || 'Zoomed image'}
+            draggable={false}
+            style={{
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+              transformOrigin: 'center center'
+            }}
+            className="max-h-full max-w-full rounded-lg object-contain shadow-sm transition-transform duration-75"
+          />
         </div>
-      )}
+      </PreviewModalPortal>
     </>
   );
 }

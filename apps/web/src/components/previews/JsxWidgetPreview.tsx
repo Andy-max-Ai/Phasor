@@ -1,9 +1,24 @@
-import { Check, Code2, Copy, Eye, Maximize2, RefreshCw, Sparkles, X } from 'lucide-react';
+import {
+  Check,
+  Code2,
+  Copy,
+  Eye,
+  Maximize2,
+  Monitor,
+  RefreshCw,
+  Smartphone,
+  Sparkles,
+  Tablet,
+  ZoomIn,
+  ZoomOut
+} from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
+import { PreviewModalPortal } from '../RichMediaBlocks';
 
 interface JsxWidgetPreviewProps {
   code: string;
   lang?: string;
+  fillHeight?: boolean;
   isZh?: boolean;
   isStreaming?: boolean;
 }
@@ -204,7 +219,8 @@ const { Fragment, useState, useReducer, useRef, useMemo, useCallback, useEffect,
 
 const BASE_UTILITY_CSS = `
 *, *::before, *::after { box-sizing: border-box; }
-html, body { margin: 0; padding: 14px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; color: #0f172a; background: #ffffff; line-height: 1.5; }
+html { margin: 0; padding: 0; height: auto; background: #ffffff; overflow-x: auto; }
+body { margin: 0; padding: 16px; height: auto; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; color: #0f172a; background: #ffffff; line-height: 1.5; -webkit-font-smoothing: antialiased; }
 .flex { display: flex; } .inline-flex { display: inline-flex; } .grid { display: grid; } .block { display: block; } .hidden { display: none; }
 .flex-col { flex-direction: column; } .flex-wrap { flex-wrap: wrap; } .items-center { align-items: center; } .justify-between { justify-content: space-between; } .justify-center { justify-content: center; }
 .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -278,17 +294,22 @@ if (typeof __PhasorResolvedComponent__ === 'function') {
 export function JsxWidgetPreview({
   code,
   lang = 'tsx',
+  fillHeight = false,
   isZh = true,
   isStreaming = false
 }: JsxWidgetPreviewProps) {
   const widgetId = useId();
   const [tab, setTab] = useState<'preview' | 'code'>('preview');
-  const [compiledDoc, setCompiledDoc] = useState<string>('');
+  const [inlineDoc, setInlineDoc] = useState<string>('');
+  const [fullscreenDoc, setFullscreenDoc] = useState<string>('');
   const [compileError, setCompileError] = useState<string | null>(null);
-  const [height, setHeight] = useState<number>(280);
+  const [height, setHeight] = useState<number>(260);
   const [nonce, setNonce] = useState(0);
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [modalViewport, setModalViewport] = useState<'auto' | 'desktop' | 'tablet' | 'mobile'>('auto');
+  const [modalZoom, setModalZoom] = useState(1);
+  const [modalTab, setModalTab] = useState<'preview' | 'code'>('preview');
 
   useEffect(() => {
     if (isStreaming) return;
@@ -304,10 +325,11 @@ export function JsxWidgetPreview({
           production: true
         });
         const safeCode = result.code.replace(/<\/script>/gi, '<\\/script>');
-        const doc = `<!doctype html>
+        const buildDoc = (withHeightReporter: boolean) => `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <style>${BASE_UTILITY_CSS}</style>
 </head>
 <body>
@@ -321,22 +343,48 @@ ${safeCode}
     '<pre style="color:#be123c;background:#fff1f2;border:1px solid #fecdd3;border-radius:10px;padding:12px;font-size:11.5px;white-space:pre-wrap;">' +
     String(err && err.stack ? err.stack : err) + '</pre>';
 }
-(function(){
+${
+  withHeightReporter
+    ? `(function(){
   var id = ${JSON.stringify(widgetId)};
+  var lastH = 0;
+  var count = 0;
+  var rafId = 0;
   function report(){
-    var h = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, 120);
-    try { parent.postMessage({ type: 'phasor-widget-height', id: id, height: Math.min(h + 16, 1200) }, '*'); } catch {}
+    rafId = 0;
+    if (count > 40) return;
+    var root = document.getElementById('root');
+    if (!root) return;
+    var rect = root.getBoundingClientRect();
+    var cs = window.getComputedStyle(document.body);
+    var pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    var h = Math.ceil(rect.height + pad);
+    if (h > 0 && Math.abs(h - lastH) > 2) {
+      lastH = h;
+      count += 1;
+      try { parent.postMessage({ type: 'phasor-widget-height', id: id, height: h }, '*'); } catch {}
+    }
   }
-  window.addEventListener('load', report);
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(report).observe(document.body);
-  setTimeout(report, 80);
-  setTimeout(report, 350);
-})();
+  function schedule(){ if (!rafId) rafId = requestAnimationFrame(report); }
+  window.addEventListener('load', function(){ schedule(); setTimeout(report, 120); setTimeout(report, 360); });
+  if (typeof ResizeObserver !== 'undefined') {
+    var rootEl = document.getElementById('root');
+    if (rootEl) new ResizeObserver(schedule).observe(rootEl);
+  }
+  if (typeof MutationObserver !== 'undefined') {
+    var rootEl2 = document.getElementById('root');
+    if (rootEl2) new MutationObserver(function(){ count = 0; schedule(); }).observe(rootEl2, { childList: true, subtree: true, attributes: true });
+  }
+  setTimeout(report, 60);
+})();`
+    : ''
+}
 </script>
 </body>
 </html>`;
         if (!cancelled) {
-          setCompiledDoc(doc);
+          setInlineDoc(buildDoc(!fillHeight));
+          setFullscreenDoc(buildDoc(false));
           setCompileError(null);
         }
       } catch (err) {
@@ -349,18 +397,20 @@ ${safeCode}
     return () => {
       cancelled = true;
     };
-  }, [code, isStreaming, widgetId]);
+  }, [code, isStreaming, widgetId, fillHeight]);
 
   useEffect(() => {
+    if (fillHeight) return;
     const onMsg = (ev: MessageEvent) => {
       const d = ev.data as { type?: string; id?: string; height?: number } | null;
       if (d?.type === 'phasor-widget-height' && d.id === widgetId && typeof d.height === 'number') {
-        setHeight(Math.max(140, Math.min(900, Math.round(d.height))));
+        const clamped = Math.max(120, Math.min(640, Math.ceil(d.height)));
+        setHeight((prev) => (Math.abs(prev - clamped) > 2 ? clamped : prev));
       }
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
-  }, [widgetId]);
+  }, [widgetId, fillHeight]);
 
   const handleCopy = () => {
     void navigator.clipboard?.writeText(code);
@@ -368,10 +418,25 @@ ${safeCode}
     setTimeout(() => setCopied(false), 1400);
   };
 
+  const modalFrameWidth =
+    modalViewport === 'mobile'
+      ? 390
+      : modalViewport === 'tablet'
+        ? 768
+        : modalViewport === 'desktop'
+          ? 1080
+          : null;
+
   return (
     <>
-      <div className="my-2 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs">
-        <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/80 px-3 py-1.5">
+      <div
+        className={
+          fillHeight
+            ? 'flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white'
+            : 'my-2.5 overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-2xs'
+        }
+      >
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/80 px-3 py-1.5">
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold text-sky-700 uppercase">
               <Sparkles className="h-3 w-3" />
@@ -413,11 +478,17 @@ ${safeCode}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setExpanded(true)}
+                  onClick={() => {
+                    setModalViewport('auto');
+                    setModalZoom(1);
+                    setModalTab('preview');
+                    setExpanded(true);
+                  }}
                   title={isZh ? '放大预览' : 'Expand Preview'}
-                  className="rounded-md p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700"
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 transition hover:bg-white hover:text-slate-800"
                 >
-                  <Maximize2 className="h-3.5 w-3.5" />
+                  <Maximize2 className="h-3 w-3" />
+                  <span>{isZh ? '放大' : 'Expand'}</span>
                 </button>
               </>
             )}
@@ -433,7 +504,11 @@ ${safeCode}
         </div>
 
         {tab === 'code' ? (
-          <pre className="max-h-[420px] overflow-auto bg-slate-50/40 p-3 font-mono text-[11.5px] leading-5 text-slate-700">
+          <pre
+            className={`overflow-auto bg-slate-50/40 p-3 font-mono text-[11.5px] leading-5 text-slate-700 ${
+              fillHeight ? 'min-h-0 flex-1' : 'max-h-[420px]'
+            }`}
+          >
             {code}
           </pre>
         ) : compileError ? (
@@ -451,45 +526,142 @@ ${safeCode}
           <iframe
             key={`${widgetId}-${nonce}`}
             title="Phasor JSX Component Preview"
-            srcDoc={compiledDoc}
+            srcDoc={inlineDoc}
             sandbox="allow-scripts"
-            style={{ height: `${height}px` }}
-            className="block w-full border-0 bg-white"
+            style={fillHeight ? undefined : { height: `${height}px` }}
+            className={
+              fillHeight
+                ? 'block min-h-0 w-full flex-1 border-0 bg-white'
+                : 'block w-full border-0 bg-white transition-[height] duration-150'
+            }
           />
         )}
       </div>
 
-      {expanded && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-6 backdrop-blur-xs"
-          onClick={() => setExpanded(false)}
-        >
-          <div
-            className="flex h-[84vh] w-[88vw] max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
-              <span className="font-mono text-xs font-semibold text-sky-700">
-                {lang.toUpperCase()} {isZh ? '全屏预览' : 'Fullscreen Preview'}
-              </span>
+      <PreviewModalPortal
+        open={expanded}
+        onClose={() => setExpanded(false)}
+        title={
+          <>
+            <Sparkles className="h-3.5 w-3.5 text-sky-600" />
+            <span>
+              {lang.toUpperCase()} {isZh ? '组件全屏预览' : 'Component Fullscreen Preview'}
+            </span>
+          </>
+        }
+        toolbar={
+          <>
+            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[10.5px]">
               <button
                 type="button"
-                onClick={() => setExpanded(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                onClick={() => setModalTab('preview')}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
+                  modalTab === 'preview' ? 'bg-sky-50 text-sky-700' : 'text-slate-500 hover:text-slate-800'
+                }`}
               >
-                <X className="h-4 w-4" />
+                <Eye className="h-3 w-3" />
+                <span>{isZh ? '预览' : 'Preview'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalTab('code')}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
+                  modalTab === 'code' ? 'bg-slate-100 text-slate-900' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Code2 className="h-3 w-3" />
+                <span>{isZh ? '源码' : 'Code'}</span>
               </button>
             </div>
-            <iframe
-              key={`${widgetId}-full-${nonce}`}
-              title="Phasor JSX Fullscreen Preview"
-              srcDoc={compiledDoc}
-              sandbox="allow-scripts"
-              className="min-h-0 w-full flex-1 border-0 bg-white"
-            />
+            {modalTab === 'preview' && (
+              <>
+                <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[10.5px]">
+                  {(
+                    [
+                      { id: 'auto', label: isZh ? '自适应' : 'Auto', icon: null },
+                      { id: 'desktop', label: '1080', icon: <Monitor className="h-3 w-3" /> },
+                      { id: 'tablet', label: '768', icon: <Tablet className="h-3 w-3" /> },
+                      { id: 'mobile', label: '390', icon: <Smartphone className="h-3 w-3" /> }
+                    ] as const
+                  ).map((vp) => (
+                    <button
+                      key={vp.id}
+                      type="button"
+                      onClick={() => setModalViewport(vp.id)}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${
+                        modalViewport === vp.id
+                          ? 'bg-sky-50 text-sky-700'
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      {vp.icon}
+                      <span>{vp.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModalZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-100"
+                >
+                  <ZoomOut className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalZoom(1)}
+                  className="w-11 rounded-lg border border-slate-200 bg-white py-1 text-center font-mono text-[11px] text-slate-700 transition hover:bg-slate-100"
+                >
+                  {Math.round(modalZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalZoom((z) => Math.min(1.5, +(z + 0.1).toFixed(2)))}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-100"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNonce((n) => n + 1)}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-100"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
+          </>
+        }
+      >
+        {modalTab === 'code' ? (
+          <pre className="min-h-0 flex-1 overflow-auto bg-[#FAFBFD] p-4 font-mono text-[12px] leading-relaxed text-slate-800">
+            <code>{code}</code>
+          </pre>
+        ) : (
+          <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[#F5F6F8] bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:18px_18px] p-4 sm:p-6">
+            <div
+              style={{
+                width: modalFrameWidth ? `${modalFrameWidth}px` : '100%',
+                height: '100%',
+                transform: modalZoom === 1 ? undefined : `scale(${modalZoom})`,
+                transformOrigin: 'top center'
+              }}
+              className={`flex flex-col overflow-hidden bg-white transition-[width,transform] duration-150 ${
+                modalFrameWidth
+                  ? 'max-w-full rounded-xl border border-slate-200/90 shadow-lg'
+                  : 'rounded-xl border border-slate-200/80 shadow-sm'
+              }`}
+            >
+              <iframe
+                key={`${widgetId}-full-${nonce}`}
+                title="Phasor JSX Fullscreen Preview"
+                srcDoc={fullscreenDoc}
+                sandbox="allow-scripts"
+                className="h-full w-full flex-1 border-0 bg-white"
+              />
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </PreviewModalPortal>
     </>
   );
 }

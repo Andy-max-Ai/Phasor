@@ -298,6 +298,20 @@ export const claudeAdapter: AgentAdapter = {
       };
 
       let lastContextUsedTokens: number | null = null;
+      const streamingToolBlocks = new Map<
+        number,
+        { id?: string; name: string; partialJson: string; parentToolUseId?: string }
+      >();
+      const resolvedToolInputsById = new Map<string, unknown>();
+      const emittedEmptyToolCalls = new Set<string>();
+
+      const hasNonEmptyToolInput = (val: unknown): boolean => {
+        if (val === null || val === undefined) return false;
+        if (typeof val === 'string') return val.trim().length > 0 && val.trim() !== '{}';
+        if (Array.isArray(val)) return val.length > 0;
+        if (typeof val === 'object') return Object.keys(val as Record<string, unknown>).length > 0;
+        return true;
+      };
 
       const onAbort = () => {
         killChildProcessTree(child);
@@ -345,6 +359,23 @@ export const claudeAdapter: AgentAdapter = {
           const req = (obj.request as Record<string, unknown> | undefined) ?? {};
           const toolName = String(req.tool_name ?? req.subtype ?? 'tool');
           const input = req.input ?? req;
+          const reqToolUseId =
+            typeof req.tool_use_id === 'string' && req.tool_use_id ? req.tool_use_id : undefined;
+          if (reqToolUseId && hasNonEmptyToolInput(input)) {
+            resolvedToolInputsById.set(reqToolUseId, input);
+            if (emittedEmptyToolCalls.has(reqToolUseId)) {
+              emittedEmptyToolCalls.delete(reqToolUseId);
+              ctx.emit({
+                type: 'tool_call',
+                title: `Claude Tool: ${toolName}`,
+                content: serializeToolPayloadSafely(toolName, input, 1200),
+                meta: {
+                  toolCallId: reqToolUseId,
+                  toolName
+                }
+              });
+            }
+          }
 
           if (ctx.requestApproval && effectiveMode !== 'full-auto') {
             const options: ApprovalOption[] = [
@@ -396,11 +427,65 @@ export const claudeAdapter: AgentAdapter = {
         }
 
         if (eventType === 'stream_event') {
+          const parentToolUseId =
+            typeof obj.parent_tool_use_id === 'string' && obj.parent_tool_use_id
+              ? obj.parent_tool_use_id
+              : undefined;
           const ev = obj.event as {
             type?: string;
-            delta?: { type?: string; text?: string; thinking?: string };
+            index?: number;
+            content_block?: { type?: string; id?: string; name?: string; input?: unknown };
+            delta?: { type?: string; text?: string; thinking?: string; partial_json?: string };
           } | undefined;
-          if (ev?.delta?.type === 'text_delta' && ev.delta.text && ctx.emitDelta) {
+          if (ev?.type === 'content_block_start' && ev.content_block?.type === 'tool_use') {
+            const idx = typeof ev.index === 'number' ? ev.index : -1;
+            if (idx >= 0) {
+              streamingToolBlocks.set(idx, {
+                id: ev.content_block.id,
+                name: ev.content_block.name ?? 'unknown',
+                partialJson: '',
+                parentToolUseId
+              });
+            }
+            if (ev.content_block.id && hasNonEmptyToolInput(ev.content_block.input)) {
+              resolvedToolInputsById.set(ev.content_block.id, ev.content_block.input);
+            }
+          } else if (ev?.delta?.type === 'input_json_delta' && typeof ev.delta.partial_json === 'string') {
+            const idx = typeof ev.index === 'number' ? ev.index : -1;
+            const tracked = streamingToolBlocks.get(idx);
+            if (tracked) {
+              tracked.partialJson += ev.delta.partial_json;
+            }
+          } else if (ev?.type === 'content_block_stop' && typeof ev.index === 'number') {
+            const tracked = streamingToolBlocks.get(ev.index);
+            if (tracked) {
+              streamingToolBlocks.delete(ev.index);
+              const rawJson = tracked.partialJson.trim();
+              if (rawJson && tracked.id) {
+                try {
+                  const parsed = JSON.parse(rawJson) as unknown;
+                  if (hasNonEmptyToolInput(parsed)) {
+                    resolvedToolInputsById.set(tracked.id, parsed);
+                    if (emittedEmptyToolCalls.has(tracked.id)) {
+                      emittedEmptyToolCalls.delete(tracked.id);
+                      ctx.emit({
+                        type: 'tool_call',
+                        title: `Claude Tool: ${tracked.name}`,
+                        content: serializeToolPayloadSafely(tracked.name, parsed, 1200),
+                        meta: {
+                          toolCallId: tracked.id,
+                          ...(tracked.parentToolUseId ? { parentToolUseId: tracked.parentToolUseId } : {}),
+                          toolName: tracked.name
+                        }
+                      });
+                    }
+                  }
+                } catch {
+                  // Ignore incomplete partial_json; assistant event may carry full input
+                }
+              }
+            }
+          } else if (ev?.delta?.type === 'text_delta' && ev.delta.text && ctx.emitDelta) {
             streamedMessage = true;
             ctx.emitDelta({ channel: 'message', title: 'Claude Response', delta: ev.delta.text });
           } else if (ev?.delta?.type === 'thinking_delta' && ev.delta.thinking && ctx.emitDelta) {
@@ -464,10 +549,23 @@ export const claudeAdapter: AgentAdapter = {
               }
             } else if (block.type === 'tool_use') {
               flushStreams();
+              const resolvedInput = hasNonEmptyToolInput(block.input)
+                ? block.input
+                : block.id && resolvedToolInputsById.has(block.id)
+                  ? resolvedToolInputsById.get(block.id)
+                  : block.input ?? {};
+              if (block.id) {
+                if (hasNonEmptyToolInput(resolvedInput)) {
+                  resolvedToolInputsById.set(block.id, resolvedInput);
+                  emittedEmptyToolCalls.delete(block.id);
+                } else {
+                  emittedEmptyToolCalls.add(block.id);
+                }
+              }
               ctx.emit({
                 type: 'tool_call',
                 title: `Claude Tool: ${block.name ?? 'unknown'}`,
-                content: serializeToolPayloadSafely(block.name ?? 'unknown', block.input ?? {}, 1200),
+                content: serializeToolPayloadSafely(block.name ?? 'unknown', resolvedInput ?? {}, 1200),
                 meta: {
                   ...(block.id ? { toolCallId: block.id } : {}),
                   ...(parentToolUseId ? { parentToolUseId } : {}),

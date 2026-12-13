@@ -205,7 +205,7 @@ export interface DelegationRunCardProps {
   onTrace: (id: string) => void;
 }
 
-export type DelegationDisplayMode = 'parallel' | 'pipeline' | 'dag';
+export type DelegationDisplayMode = 'parallel' | 'pipeline' | 'dag' | 'loop';
 
 export interface DelegationGroupCardProps {
   entries: DelegationRunEntry[];
@@ -217,6 +217,17 @@ export interface DelegationGroupCardProps {
   onTrace: (id: string) => void;
 }
 
+function extractLoopVerdict(executionNodes: EventNode[]): 'pass' | 'revise' | null {
+  for (let i = executionNodes.length - 1; i >= 0; i--) {
+    const n = executionNodes[i];
+    if (n.type === 'status' && n.meta?.kind === 'loop_verdict') {
+      if (n.meta.loopVerdict === 'pass') return 'pass';
+      if (n.meta.loopVerdict === 'revise') return 'revise';
+    }
+  }
+  return null;
+}
+
 function DelegatedAgentCard({
   delegationNode,
   executionNodes,
@@ -225,6 +236,7 @@ function DelegatedAgentCard({
   delegationMode = null,
   stepNumber = null,
   dependsOnStepNumbers = [],
+  compact = false,
   isSelected = false,
   onOpenDetail,
   onTrace
@@ -236,6 +248,7 @@ function DelegatedAgentCard({
   delegationMode?: DelegationDisplayMode | null;
   stepNumber?: number | null;
   dependsOnStepNumbers?: number[];
+  compact?: boolean;
   isSelected?: boolean;
   onOpenDetail: (runId: string) => void;
   onTrace: (id: string) => void;
@@ -254,6 +267,25 @@ function DelegatedAgentCard({
   const isFailed = !isRunning && run?.status === 'failed';
   const isRateLimited = !isRunning && run?.status === 'rate_limited';
   const isReadOnly = delegationNode.meta?.capability === 'readOnly';
+  const loopRound =
+    typeof delegationNode.meta?.loopRound === 'number' && Number.isFinite(delegationNode.meta.loopRound)
+      ? delegationNode.meta.loopRound
+      : null;
+  const loopMaxRounds =
+    typeof delegationNode.meta?.loopMaxRounds === 'number' &&
+    Number.isFinite(delegationNode.meta.loopMaxRounds)
+      ? delegationNode.meta.loopMaxRounds
+      : null;
+  const loopRole: 'worker' | 'critic' | null =
+    delegationNode.meta?.loopRole === 'critic'
+      ? 'critic'
+      : delegationNode.meta?.loopRole === 'worker'
+        ? 'worker'
+        : null;
+  const loopVerdict = useMemo(
+    () => (loopRole === 'critic' ? extractLoopVerdict(executionNodes) : null),
+    [loopRole, executionNodes]
+  );
 
   const handleStopStep = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -427,8 +459,16 @@ function DelegatedAgentCard({
               };
 
   const cardInner = (
-    <div className="relative overflow-hidden rounded-[15px] bg-white">
-      {isRunning && <div className="phasor-delegation-sheen" aria-hidden="true" />}
+    <div className="relative flex h-full flex-col overflow-hidden rounded-[15px] bg-white">
+      {/* Sleek recessed top optical laser hairline while executing (no outer wrapper box) */}
+      {isRunning && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none relative h-[2px] w-full shrink-0 overflow-hidden bg-sky-100/80"
+        >
+          <span className="phasor-delegation-top-laser absolute inset-y-0 left-0 w-[44%] rounded-full" />
+        </div>
+      )}
 
       {/* Compact, Wide-Flat Clickable Card (Opens Side Drawer on Click) */}
       <div
@@ -446,15 +486,17 @@ function DelegatedAgentCard({
           e.stopPropagation();
           setCardCtx({ x: e.clientX, y: e.clientY, data: null });
         }}
-        className="group relative z-10 cursor-pointer select-none bg-white px-4 py-3 transition hover:bg-slate-50/40"
+        className={`group relative z-10 flex flex-1 cursor-pointer select-none flex-col bg-white transition hover:bg-slate-50/40 ${
+          compact ? 'px-3.5 py-2.5' : 'px-4 py-3'
+        }`}
       >
-        <div className="flex items-center justify-between gap-2 text-[11.5px]">
-          <span className="inline-flex items-center gap-1.5 font-medium text-slate-400">
-            <GitFork className="h-3.5 w-3.5 text-slate-400" />
-            <span>{t.delegationCard.badge}</span>
+        <div className="flex items-center justify-between gap-1.5 whitespace-nowrap text-[11px]">
+          <span className="inline-flex min-w-0 items-center gap-1 overflow-hidden font-medium text-slate-400">
+            <GitFork className="h-3 w-3 shrink-0 text-slate-400" />
+            {!compact && <span className="shrink-0 whitespace-nowrap">{t.delegationCard.badge}</span>}
             {stepNumber != null && (
               <span
-                className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                className={`shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
                   isRunning
                     ? 'bg-sky-50 text-sky-600'
                     : isQueued
@@ -467,40 +509,90 @@ function DelegatedAgentCard({
               </span>
             )}
             {delegationMode === 'dag' && dependsOnStepNumbers.length > 0 && (
-              <span className="rounded-full bg-violet-50/90 px-1.5 py-0.5 text-[10px] font-medium text-violet-600">
-                {t.delegationCard.convergesFrom}
-                {dependsOnStepNumbers.join(', ')}
+              <span
+                title={`${t.delegationCard.convergesFrom}${dependsOnStepNumbers.join(', ')}`}
+                className="shrink-0 whitespace-nowrap rounded-full bg-violet-50/90 px-1.5 py-0.5 text-[10px] font-medium text-violet-600"
+              >
+                {compact
+                  ? `← ${dependsOnStepNumbers.join(',')}`
+                  : `${t.delegationCard.convergesFrom}${dependsOnStepNumbers.join(', ')}`}
+              </span>
+            )}
+            {delegationMode === 'loop' && loopRound != null && (
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-600">
+                {t.delegationCard.loopRoundPrefix}
+                {loopRound}/{loopMaxRounds ?? 3}
+                {t.delegationCard.loopRoundSuffix}
+              </span>
+            )}
+            {delegationMode === 'loop' && loopRole && (
+              <span
+                className={`shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                  loopRole === 'critic'
+                    ? 'bg-violet-50 text-violet-700'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {loopRole === 'critic'
+                  ? t.delegationCard.loopCriticRole
+                  : t.delegationCard.loopWorkerRole}
+              </span>
+            )}
+            {delegationMode === 'loop' && loopVerdict && (
+              <span
+                className={`shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                  loopVerdict === 'pass'
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : 'bg-amber-50 text-amber-700'
+                }`}
+              >
+                {loopVerdict === 'pass'
+                  ? `✓ ${t.delegationCard.loopVerdictPass}`
+                  : `↻ ${t.delegationCard.loopVerdictRevise}`}
               </span>
             )}
           </span>
-          <span className={`inline-flex items-center gap-1 font-medium ${statusMeta.textClass}`}>
+          <span
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-medium ${statusMeta.textClass}`}
+          >
             {statusMeta.icon}
             <span>{statusMeta.label}</span>
           </span>
         </div>
 
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-slate-200/80 bg-white shadow-2xs">
-            <AgentBrandIcon agentId={delegationNode.agentId} size={14} />
+        <div className="mt-2 flex min-w-0 items-center gap-1.5">
+          <span
+            className={`flex shrink-0 items-center justify-center rounded-lg border border-slate-200/80 bg-white shadow-2xs ${
+              compact ? 'h-5 w-5' : 'h-6 w-6'
+            }`}
+          >
+            <AgentBrandIcon agentId={delegationNode.agentId} size={compact ? 13 : 14} />
           </span>
-          <span className="text-[13.5px] font-semibold text-slate-900">{roleLabel}</span>
+          <span className="shrink-0 whitespace-nowrap text-[13px] font-semibold text-slate-900">
+            {roleLabel}
+          </span>
           {friendlyModel && (
-            <span className="font-mono text-[11px] text-slate-400">{friendlyModel}</span>
+            <span
+              title={friendlyModel}
+              className="min-w-0 truncate font-mono text-[11px] text-slate-400"
+            >
+              {friendlyModel}
+            </span>
           )}
           {effortLabel && (
-            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">
+            <span className="shrink-0 whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">
               {effortLabel}
             </span>
           )}
           {isReadOnly && (
-            <span className="inline-flex items-center gap-0.5 rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700">
-              <Lock className="h-2.5 w-2.5" />
+            <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700">
+              <Lock className="h-2.5 w-2.5 shrink-0" />
               <span>{t.delegationCard.readOnlyBadge}</span>
             </span>
           )}
           {followUpTurns.length > 0 && (
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-violet-50 px-1.5 py-0.5 text-[10px] font-medium text-violet-700">
-              <MessageSquare className="h-2.5 w-2.5" />
+            <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-violet-50 px-1.5 py-0.5 text-[10px] font-medium text-violet-700">
+              <MessageSquare className="h-2.5 w-2.5 shrink-0" />
               <span>
                 +{followUpTurns.length} {t.delegationCard.followUpTurnsUnit}
               </span>
@@ -508,7 +600,7 @@ function DelegatedAgentCard({
           )}
         </div>
 
-        <p className="mt-2 line-clamp-2 whitespace-pre-wrap text-[13px] leading-[1.55] text-slate-800">
+        <p className="mt-2 line-clamp-2 whitespace-pre-wrap text-[12.5px] leading-[1.55] text-slate-800">
           {delegationNode.content}
         </p>
 
@@ -543,10 +635,10 @@ function DelegatedAgentCard({
           </div>
         </div>
 
-        <div className="mt-2.5 flex items-center justify-between gap-2 text-[11.5px]">
-          <div className="flex min-w-0 items-center gap-2 text-slate-400">
+        <div className="mt-auto flex items-center justify-between gap-2 pt-2.5 text-[11px]">
+          <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-slate-400">
             {!isQueued && totalMs > 0 && (
-              <span className="font-mono">{formatDuration(totalMs, locale)}</span>
+              <span className="shrink-0 font-mono">{formatDuration(totalMs, locale)}</span>
             )}
             {summaryParts.length > 0 && (
               <>
@@ -556,7 +648,7 @@ function DelegatedAgentCard({
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
             {isRunning && (
               <button
                 type="button"
@@ -581,7 +673,9 @@ function DelegatedAgentCard({
               </button>
             )}
 
-            {(delegationMode === 'pipeline' || delegationMode === 'dag') &&
+            {(delegationMode === 'pipeline' ||
+              delegationMode === 'dag' ||
+              delegationMode === 'loop') &&
               (isRunning || isFailed || isCancelled || isRateLimited || isQueued) && (
                 <button
                   type="button"
@@ -594,18 +688,20 @@ function DelegatedAgentCard({
                 </button>
               )}
 
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onTrace(delegationNode.id);
-              }}
-              title={t.chat.treeLink}
-              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-slate-400 opacity-0 transition hover:bg-slate-100 hover:text-sky-600 group-hover:opacity-100"
-            >
-              <GitFork className="h-3 w-3" />
-              <span>{t.chat.treeLink}</span>
-            </button>
+            {!compact && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onTrace(delegationNode.id);
+                }}
+                title={t.chat.treeLink}
+                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-slate-400 opacity-0 transition hover:bg-slate-100 hover:text-sky-600 group-hover:opacity-100"
+              >
+                <GitFork className="h-3 w-3" />
+                <span>{t.chat.treeLink}</span>
+              </button>
+            )}
 
             <span className="inline-flex items-center gap-0.5 font-medium text-amber-600 transition group-hover:text-amber-700">
               <span>{t.delegationCard.details}</span>
@@ -670,7 +766,9 @@ function DelegatedAgentCard({
           onSelect: () => void api.retryDelegationRun(delegationNode.runId)
         });
         if (
-          (delegationMode === 'pipeline' || delegationMode === 'dag') &&
+          (delegationMode === 'pipeline' ||
+            delegationMode === 'dag' ||
+            delegationMode === 'loop') &&
           (isRunning || isFailed || isCancelled || isRateLimited || isQueued)
         ) {
           items.push({
@@ -713,28 +811,23 @@ function DelegatedAgentCard({
     />
   );
 
-  if (isRunning) {
-    return (
-      <>
-        <div className="phasor-delegation-running">{cardInner}</div>
-        {cardContextMenu}
-      </>
-    );
-  }
-
   return (
     <>
       <div
-        className={`rounded-2xl border bg-white transition-all ${
-          isSelected
-            ? 'border-sky-400/90 ring-2 ring-sky-400/25 shadow-[0_4px_18px_-6px_rgba(14,165,233,0.22)]'
-            : isQueued
-              ? 'border-dashed border-slate-300/90 opacity-85 hover:opacity-100'
-              : isFailed
-                ? 'border-rose-200/90 shadow-[0_2px_12px_-4px_rgba(244,63,94,0.1)]'
-                : isRateLimited
-                  ? 'border-amber-200/90 shadow-[0_2px_12px_-4px_rgba(245,158,11,0.12)]'
-                  : 'border-slate-200/90 shadow-[0_2px_14px_-4px_rgba(15,23,42,0.07)] hover:border-slate-300/90'
+        className={`flex h-full flex-col overflow-hidden rounded-2xl border bg-white transition-all ${
+          isRunning
+            ? isSelected
+              ? 'border-sky-400/95 ring-2 ring-sky-400/25 phasor-delegation-card-active'
+              : 'border-sky-300/90 phasor-delegation-card-active'
+            : isSelected
+              ? 'border-sky-400/90 ring-2 ring-sky-400/25 shadow-[0_4px_18px_-6px_rgba(14,165,233,0.22)]'
+              : isQueued
+                ? 'border-dashed border-slate-300/90 opacity-85 hover:opacity-100'
+                : isFailed
+                  ? 'border-rose-200/90 shadow-[0_2px_12px_-4px_rgba(244,63,94,0.1)]'
+                  : isRateLimited
+                    ? 'border-amber-200/90 shadow-[0_2px_12px_-4px_rgba(245,158,11,0.12)]'
+                    : 'border-slate-200/90 shadow-[0_2px_14px_-4px_rgba(15,23,42,0.07)] hover:border-slate-300/90'
         }`}
       >
         {cardInner}
@@ -914,14 +1007,14 @@ function PipelineRelayConnector({
   );
 }
 
-function getOpticalAnchors(count: number): number[] {
-  if (count <= 1) return [160];
-  if (count === 2) return [76, 244];
-  if (count === 3) return [48, 160, 272];
-  const span = 240;
-  const start = 40;
+function getOpticalAnchorPercents(count: number): number[] {
+  if (count <= 1) return [50];
+  if (count === 2) return [25, 75];
+  if (count === 3) return [17, 50, 83];
+  const start = 12;
+  const span = 76;
   const step = span / (count - 1);
-  return Array.from({ length: count }, (_, i) => Math.round(start + i * step));
+  return Array.from({ length: count }, (_, i) => Math.round((start + i * step) * 10) / 10);
 }
 
 function StageOpticalRelayConnector({
@@ -943,8 +1036,10 @@ function StageOpticalRelayConnector({
     return <PipelineRelayConnector state={state} label={label} />;
   }
 
-  const fromAnchors = getOpticalAnchors(fromEntries.length);
-  const toAnchors = getOpticalAnchors(toEntries.length);
+  const fromPcts = getOpticalAnchorPercents(fromEntries.length);
+  const toPcts = getOpticalAnchorPercents(toEntries.length);
+  const fromAnchors = fromPcts.map((p) => p * 4);
+  const toAnchors = toPcts.map((p) => p * 4);
   const isFanOut = fromEntries.length === 1 && toEntries.length > 1;
   const isFanIn = fromEntries.length > 1 && toEntries.length === 1;
 
@@ -970,7 +1065,7 @@ function StageOpticalRelayConnector({
                 : 'pending';
       paths.push({
         key: `fo-${idx}`,
-        d: `M ${fx} 3 C ${fx} 22, ${tx} 18, ${tx} 39`,
+        d: `M ${fx} 2 C ${fx} 23, ${tx} 19, ${tx} 42`,
         branchState
       });
     });
@@ -991,12 +1086,12 @@ function StageOpticalRelayConnector({
                 : 'pending';
       paths.push({
         key: `fi-${idx}`,
-        d: `M ${fx} 3 C ${fx} 23, ${tx} 19, ${tx} 39`,
+        d: `M ${fx} 2 C ${fx} 24, ${tx} 20, ${tx} 42`,
         branchState
       });
     });
   } else {
-    // N -> M: converge through central optical prism (160, 21) then fan out
+    // N -> M: converge through central optical prism (200, 22) then fan out
     fromAnchors.forEach((fx, idx) => {
       const srcStatus = fromEntries[idx]?.run?.status;
       const branchState: PipelineRelayState =
@@ -1011,7 +1106,7 @@ function StageOpticalRelayConnector({
                 : 'pending';
       paths.push({
         key: `in-${idx}`,
-        d: `M ${fx} 3 C ${fx} 14, 160 12, 160 21`,
+        d: `M ${fx} 2 C ${fx} 14, 200 12, 200 22`,
         branchState
       });
     });
@@ -1029,7 +1124,7 @@ function StageOpticalRelayConnector({
                 : 'pending';
       paths.push({
         key: `out-${idx}`,
-        d: `M 160 21 C 160 30, ${tx} 28, ${tx} 39`,
+        d: `M 200 22 C 200 32, ${tx} 30, ${tx} 42`,
         branchState
       });
     });
@@ -1038,11 +1133,11 @@ function StageOpticalRelayConnector({
   return (
     <div className="relative flex items-stretch" title={label} aria-label={label}>
       <div className="hidden w-12 shrink-0 sm:block md:w-16" aria-hidden="true" />
-      <div className="flex flex-1 items-center justify-center px-2">
+      <div className="relative flex h-[44px] flex-1 items-center">
         <svg
-          viewBox="0 0 320 42"
-          preserveAspectRatio="xMidYMid meet"
-          className="h-[42px] w-full max-w-[460px] overflow-visible"
+          viewBox="0 0 400 44"
+          preserveAspectRatio="none"
+          className="h-[44px] w-full overflow-visible"
           aria-hidden="true"
         >
           <defs>
@@ -1070,24 +1165,27 @@ function StageOpticalRelayConnector({
                     d={d}
                     fill="none"
                     stroke="#38bdf8"
-                    strokeOpacity="0.22"
+                    strokeOpacity="0.2"
                     strokeWidth="6"
                     strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
                   />
                   <path
                     d={d}
                     fill="none"
                     stroke={`url(#${uid}-active)`}
-                    strokeWidth="2.2"
+                    strokeWidth="2.1"
                     strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
                   />
                   <path
                     d={d}
                     fill="none"
                     stroke="#ffffff"
-                    strokeWidth="2"
+                    strokeWidth="1.8"
                     strokeLinecap="round"
                     strokeDasharray="24 136"
+                    vectorEffect="non-scaling-stroke"
                     className="phasor-dag-beam-flow"
                   />
                 </g>
@@ -1100,17 +1198,19 @@ function StageOpticalRelayConnector({
                     d={d}
                     fill="none"
                     stroke={`url(#${uid}-charging)`}
-                    strokeWidth="1.8"
+                    strokeWidth="1.75"
                     strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
                   />
                   <path
                     d={d}
                     fill="none"
                     stroke="#ffffff"
                     strokeOpacity="0.92"
-                    strokeWidth="1.6"
+                    strokeWidth="1.5"
                     strokeLinecap="round"
                     strokeDasharray="18 142"
+                    vectorEffect="non-scaling-stroke"
                     className="phasor-dag-beam-flow-soft"
                   />
                 </g>
@@ -1123,8 +1223,9 @@ function StageOpticalRelayConnector({
                   d={d}
                   fill="none"
                   stroke={`url(#${uid}-done)`}
-                  strokeWidth="1.9"
+                  strokeWidth="1.85"
                   strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke"
                 />
               );
             }
@@ -1138,6 +1239,7 @@ function StageOpticalRelayConnector({
                   strokeWidth="1.5"
                   strokeDasharray="4 4"
                   strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke"
                 />
               );
             }
@@ -1151,105 +1253,196 @@ function StageOpticalRelayConnector({
                 strokeWidth="1.45"
                 strokeDasharray="3.5 4"
                 strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
               />
             );
           })}
-
-          {/* Central prism node for N -> M transitions */}
-          {!isFanOut && !isFanIn && (
-            <circle
-              cx="160"
-              cy="21"
-              r={state === 'active' ? 4 : 3}
-              fill={
-                state === 'active'
-                  ? '#0ea5e9'
-                  : state === 'done'
-                    ? '#10b981'
-                    : state === 'blocked'
-                      ? '#fb7185'
-                      : '#cbd5e1'
-              }
-              stroke="#ffffff"
-              strokeWidth="1.5"
-            />
-          )}
-
-          {/* Top emitter dots */}
-          {fromAnchors.map((fx, idx) => {
-            const st = fromEntries[idx]?.run?.status;
-            const fill =
-              st === 'completed'
-                ? '#10b981'
-                : st === 'running'
-                  ? '#38bdf8'
-                  : st === 'failed' || st === 'cancelled' || st === 'rate_limited'
-                    ? '#fb7185'
-                    : '#cbd5e1';
-            return <circle key={`top-${idx}`} cx={fx} cy={3} r={2.6} fill={fill} />;
-          })}
-
-          {/* Bottom receiver dots + directional chevron on single convergence point */}
-          {toAnchors.map((tx, idx) => {
-            const st = toEntries[idx]?.run?.status;
-            const isActiveTarget = st === 'running';
-            const fill = isActiveTarget
-              ? '#0ea5e9'
-              : st && st !== 'queued'
-                ? '#10b981'
-                : state === 'blocked'
-                  ? '#fb7185'
-                  : '#cbd5e1';
-            return (
-              <g key={`bot-${idx}`}>
-                {isActiveTarget && (
-                  <circle cx={tx} cy={39} r={6.5} fill="#38bdf8" fillOpacity="0.22" />
-                )}
-                <circle cx={tx} cy={39} r={isActiveTarget ? 3.2 : 2.6} fill={fill} />
-              </g>
-            );
-          })}
-
-          {/* Directional downward chevron cues */}
-          {isFanIn && (
-            <path
-              d="M 155 29 L 160 34.5 L 165 29"
-              fill="none"
-              stroke={
-                state === 'active'
-                  ? '#8b5cf6'
-                  : state === 'done'
-                    ? '#10b981'
-                    : state === 'charging'
-                      ? '#38bdf8'
-                      : '#cbd5e1'
-              }
-              strokeWidth="1.65"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className={state === 'active' ? 'phasor-relay-chevron-2' : undefined}
-            />
-          )}
-          {isFanOut && (
-            <path
-              d="M 155 11 L 160 16.5 L 165 11"
-              fill="none"
-              stroke={
-                state === 'active'
-                  ? '#0ea5e9'
-                  : state === 'done'
-                    ? '#10b981'
-                    : state === 'charging'
-                      ? '#38bdf8'
-                      : '#cbd5e1'
-              }
-              strokeWidth="1.65"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className={state === 'active' ? 'phasor-relay-chevron-1' : undefined}
-            />
-          )}
         </svg>
+
+        {/* Central prism node for N -> M transitions */}
+        {!isFanOut && !isFanIn && (
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-white ${
+              state === 'active'
+                ? 'h-2 w-2 bg-sky-500 shadow-[0_0_8px_rgba(14,165,233,0.9)]'
+                : state === 'done'
+                  ? 'h-1.5 w-1.5 bg-emerald-500'
+                  : state === 'blocked'
+                    ? 'h-1.5 w-1.5 bg-rose-400'
+                    : 'h-1.5 w-1.5 bg-slate-300'
+            }`}
+          />
+        )}
+
+        {/* Top emitter dots (percentage-positioned so they stay round at any width) */}
+        {fromPcts.map((pct, idx) => {
+          const st = fromEntries[idx]?.run?.status;
+          const colorClass =
+            st === 'completed'
+              ? 'bg-emerald-500'
+              : st === 'running'
+                ? 'bg-sky-400 shadow-[0_0_6px_rgba(56,189,248,0.85)]'
+                : st === 'failed' || st === 'cancelled' || st === 'rate_limited'
+                  ? 'bg-rose-400'
+                  : 'bg-slate-300';
+          return (
+            <span
+              key={`top-${idx}`}
+              aria-hidden="true"
+              style={{ left: `${pct}%` }}
+              className={`pointer-events-none absolute top-[1px] h-1.5 w-1.5 -translate-x-1/2 rounded-full ${colorClass}`}
+            />
+          );
+        })}
+
+        {/* Bottom receiver dots */}
+        {toPcts.map((pct, idx) => {
+          const st = toEntries[idx]?.run?.status;
+          const isActiveTarget = st === 'running';
+          const colorClass = isActiveTarget
+            ? 'h-2 w-2 bg-sky-500 shadow-[0_0_9px_rgba(14,165,233,0.95)] phasor-orb-pulse'
+            : st && st !== 'queued'
+              ? 'h-1.5 w-1.5 bg-emerald-500'
+              : state === 'blocked'
+                ? 'h-1.5 w-1.5 bg-rose-400'
+                : 'h-1.5 w-1.5 bg-slate-300';
+          return (
+            <span
+              key={`bot-${idx}`}
+              aria-hidden="true"
+              style={{ left: `${pct}%` }}
+              className={`pointer-events-none absolute bottom-[1px] -translate-x-1/2 rounded-full ${colorClass}`}
+            />
+          );
+        })}
+
+        {/* Centered directional chevron cues */}
+        {(isFanIn || isFanOut) && (
+          <svg
+            viewBox="0 0 18 12"
+            width={16}
+            height={11}
+            aria-hidden="true"
+            className={`pointer-events-none absolute left-1/2 -translate-x-1/2 overflow-visible ${
+              isFanIn ? 'bottom-[7px]' : 'top-[7px]'
+            }`}
+          >
+            <path
+              d="M 3 3 L 9 9 L 15 3"
+              fill="none"
+              stroke={
+                state === 'active'
+                  ? isFanIn
+                    ? '#8b5cf6'
+                    : '#0ea5e9'
+                  : state === 'done'
+                    ? '#10b981'
+                    : state === 'charging'
+                      ? '#38bdf8'
+                      : '#cbd5e1'
+              }
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={
+                state === 'active'
+                  ? isFanIn
+                    ? 'phasor-relay-chevron-2'
+                    : 'phasor-relay-chevron-1'
+                  : undefined
+              }
+            />
+          </svg>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function LoopFeedbackConnector({
+  nextRound,
+  maxRounds,
+  state,
+  label
+}: {
+  nextRound: number;
+  maxRounds: number;
+  state: PipelineRelayState;
+  label: string;
+}) {
+  const { t } = useI18n();
+  const rawId = useId();
+  const uid = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
+  const isActive = state === 'active' || state === 'charging';
+
+  return (
+    <div className="relative flex items-stretch py-0.5" title={label} aria-label={label}>
+      <div className="hidden w-12 shrink-0 sm:block md:w-16" aria-hidden="true" />
+      <div className="relative flex h-11 flex-1 items-center justify-center">
+        {/* Curved optical feedback return rail */}
+        <svg
+          viewBox="0 0 360 44"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id={`${uid}-loop`} x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#f59e0b" />
+              <stop offset="50%" stopColor="#8b5cf6" />
+              <stop offset="100%" stopColor="#0ea5e9" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M 180 2 C 255 6, 255 38, 180 42"
+            fill="none"
+            stroke={`url(#${uid}-loop)`}
+            strokeOpacity={isActive ? '0.9' : '0.55'}
+            strokeWidth={isActive ? '2' : '1.6'}
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+          {isActive && (
+            <path
+              d="M 180 2 C 255 6, 255 38, 180 42"
+              fill="none"
+              stroke="#ffffff"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeDasharray="20 120"
+              vectorEffect="non-scaling-stroke"
+              className="phasor-dag-beam-flow"
+            />
+          )}
+          <path
+            d="M 180 2 C 105 6, 105 38, 180 42"
+            fill="none"
+            stroke={`url(#${uid}-loop)`}
+            strokeOpacity={isActive ? '0.45' : '0.28'}
+            strokeWidth="1.4"
+            strokeDasharray="4 4"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+
+        <span
+          className={`relative z-10 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium shadow-2xs ${
+            isActive
+              ? 'border-sky-200/90 bg-white text-sky-700 shadow-[0_2px_10px_-3px_rgba(14,165,233,0.28)]'
+              : 'border-amber-200/90 bg-amber-50/95 text-amber-700'
+          }`}
+        >
+          <RotateCcw className={`h-3 w-3 shrink-0 ${isActive ? 'animate-spin' : ''}`} />
+          <span>{t.delegationCard.loopFeedbackRelay}</span>
+          <span className="opacity-40">·</span>
+          <span className="font-semibold">
+            {t.delegationCard.loopRoundPrefix}
+            {nextRound}/{maxRounds}
+            {t.delegationCard.loopRoundSuffix}
+          </span>
+        </span>
       </div>
     </div>
   );
@@ -1271,6 +1464,7 @@ export function DelegationGroupCard({
   );
   const isMulti = entries.length > 1;
   const isPipelineGroup = isMulti && delegationMode === 'pipeline';
+  const isLoopGroup = isMulti && delegationMode === 'loop';
   const dagStages = useMemo(() => {
     if (!isMulti || delegationMode !== 'dag') return [];
     const stageMap = new Map<number, Array<{ entry: DelegationRunEntry; originalIndex: number }>>();
@@ -1286,7 +1480,8 @@ export function DelegationGroupCard({
       .map(([stageIndex, items]) => ({ stageIndex, items }));
   }, [entries, isMulti, delegationMode]);
   const isDagGroup = isMulti && delegationMode === 'dag' && dagStages.length >= 2;
-  const isOrderedFlowGroup = isPipelineGroup || isDagGroup;
+  const hasParallelDagStage = isDagGroup && dagStages.some((s) => s.items.length > 1);
+  const isOrderedFlowGroup = isPipelineGroup || isDagGroup || isLoopGroup;
   const firstEntryId = entries[0]?.runId ?? null;
   const lastEntryId = entries[entries.length - 1]?.runId ?? null;
   const stackRef = useRef<HTMLDivElement | null>(null);
@@ -1397,13 +1592,28 @@ export function DelegationGroupCard({
     return spec?.handle ?? e.delegationNode.agentId;
   });
 
-  const modeLabel = isDagGroup
-    ? t.delegationCard.dagMode
-    : isPipelineGroup
-      ? t.delegationCard.pipelineMode
-      : isMulti
-        ? t.delegationCard.parallelMode
-        : null;
+  const loopMaxSeenRound = isLoopGroup
+    ? entries.reduce((max, e) => {
+        const r = e.delegationNode.meta?.loopRound;
+        return typeof r === 'number' && Number.isFinite(r) ? Math.max(max, r) : max;
+      }, 1)
+    : 1;
+  const loopMaxConfiguredRounds = isLoopGroup
+    ? entries.reduce((max, e) => {
+        const m = e.delegationNode.meta?.loopMaxRounds;
+        return typeof m === 'number' && Number.isFinite(m) ? Math.max(max, m) : max;
+      }, 3)
+    : 3;
+
+  const modeLabel = isLoopGroup
+    ? `${t.delegationCard.loopMode} · ${t.delegationCard.loopRoundPrefix}${loopMaxSeenRound}/${loopMaxConfiguredRounds}${t.delegationCard.loopRoundSuffix}`
+    : isDagGroup
+      ? t.delegationCard.dagMode
+      : isPipelineGroup
+        ? t.delegationCard.pipelineMode
+        : isMulti
+          ? t.delegationCard.parallelMode
+          : null;
   const delegationRationale =
     entries
       .map((e) => e.delegationNode.meta?.delegationRationale)
@@ -1683,6 +1893,26 @@ export function DelegationGroupCard({
                         ? t.delegationCard.fanInRelay
                         : t.delegationCard.relayHandoff;
 
+                  const isCenteredSingle = stage.items.length === 1 && hasParallelDagStage;
+                  const stageRailLineClass = stageRunning
+                    ? 'h-[2.5px] bg-gradient-to-r from-emerald-200/90 via-sky-300/95 to-violet-300/90 shadow-[0_0_8px_rgba(14,165,233,0.4)]'
+                    : stageCompleted
+                      ? 'h-[2px] bg-gradient-to-r from-sky-200/75 to-emerald-200/80'
+                      : stageFailed
+                        ? 'h-[2px] bg-rose-200/85'
+                        : stageWarning
+                          ? 'h-[2px] bg-amber-200/85'
+                          : 'h-[2px] bg-slate-200/85';
+                  const stageRailDotClass = stageRunning
+                    ? 'bg-sky-400 shadow-[0_0_9px_rgba(14,165,233,0.95)] phasor-orb-pulse'
+                    : stageCompleted
+                      ? 'bg-emerald-400/80'
+                      : stageFailed
+                        ? 'bg-rose-400/90'
+                        : stageWarning
+                          ? 'bg-amber-400/85'
+                          : 'bg-slate-300/90';
+
                   return (
                     <div key={`dag-stage-${stage.stageIndex}`} className="flex flex-col">
                       <div
@@ -1698,17 +1928,9 @@ export function DelegationGroupCard({
                             />
                           )}
                           <div
-                            className={`relative w-full overflow-hidden rounded-r-full ${
-                              stageRunning
-                                ? 'h-[2.5px] bg-gradient-to-r from-emerald-200/90 via-sky-300/95 to-violet-300/90 shadow-[0_0_8px_rgba(14,165,233,0.4)]'
-                                : stageCompleted
-                                  ? 'h-[2px] bg-gradient-to-r from-sky-200/75 to-emerald-200/80'
-                                  : stageFailed
-                                    ? 'h-[2px] bg-rose-200/85'
-                                    : stageWarning
-                                      ? 'h-[2px] bg-amber-200/85'
-                                      : 'h-[2px] bg-slate-200/85'
-                            }`}
+                            className={`relative w-full overflow-hidden ${
+                              isCenteredSingle ? 'lg:rounded-none rounded-r-full' : 'rounded-r-full'
+                            } ${stageRailLineClass}`}
                           >
                             {stageRunning && (
                               <>
@@ -1719,16 +1941,8 @@ export function DelegationGroupCard({
                           </div>
                           <span
                             className={`pointer-events-none absolute right-0 h-2 w-2 translate-x-1/2 rounded-full transition-all ${
-                              stageRunning
-                                ? 'bg-sky-400 shadow-[0_0_9px_rgba(14,165,233,0.95)] phasor-orb-pulse'
-                                : stageCompleted
-                                  ? 'bg-emerald-400/80'
-                                  : stageFailed
-                                    ? 'bg-rose-400/90'
-                                    : stageWarning
-                                      ? 'bg-amber-400/85'
-                                      : 'bg-slate-300/90'
-                            }`}
+                              isCenteredSingle ? 'lg:hidden' : ''
+                            } ${stageRailDotClass}`}
                           />
                         </div>
 
@@ -1739,10 +1953,15 @@ export function DelegationGroupCard({
                               const depNums = Array.isArray(entry.delegationNode.meta?.dependsOnStepNumbers)
                                 ? (entry.delegationNode.meta?.dependsOnStepNumbers as number[])
                                 : [];
-                              return (
+                              const singleCard = (
                                 <div
                                   data-node-id={entry.delegationNode.id}
                                   data-run-id={entry.runId}
+                                  className={
+                                    isCenteredSingle
+                                      ? 'w-full shrink-0 lg:w-[calc(50%-6px)]'
+                                      : 'w-full'
+                                  }
                                 >
                                   <DelegatedAgentCard
                                     delegationNode={entry.delegationNode}
@@ -1752,74 +1971,68 @@ export function DelegationGroupCard({
                                     delegationMode={delegationMode}
                                     stepNumber={originalIndex + 1}
                                     dependsOnStepNumbers={depNums}
+                                    compact={hasParallelDagStage}
                                     isSelected={selectedRunId === entry.runId}
                                     onOpenDetail={onOpenDetail}
                                     onTrace={onTrace}
                                   />
                                 </div>
                               );
+                              if (!isCenteredSingle) return singleCard;
+                              return (
+                                <div className="flex items-center">
+                                  {/* Seamless optical rail extension to centered diamond vertex card */}
+                                  <div
+                                    aria-hidden="true"
+                                    className="relative hidden flex-1 items-center lg:flex"
+                                  >
+                                    <div
+                                      className={`relative w-full overflow-hidden rounded-r-full ${stageRailLineClass}`}
+                                    >
+                                      {stageRunning && (
+                                        <span className="phasor-delegation-wire-pulse absolute inset-y-0 left-0 w-[48%] rounded-full" />
+                                      )}
+                                    </div>
+                                    <span
+                                      className={`pointer-events-none absolute right-0 h-2 w-2 translate-x-1/2 rounded-full transition-all ${stageRailDotClass}`}
+                                    />
+                                  </div>
+                                  {singleCard}
+                                  <div className="hidden flex-1 lg:block" aria-hidden="true" />
+                                </div>
+                              );
                             })()
                           ) : (
-                            <div
-                              className={`rounded-2xl border p-2 transition-colors ${
-                                stageRunning
-                                  ? 'border-sky-200/85 bg-sky-50/30 shadow-[0_2px_14px_-6px_rgba(14,165,233,0.16)]'
-                                  : stageCompleted
-                                    ? 'border-emerald-200/70 bg-emerald-50/20'
-                                    : 'border-slate-200/75 bg-slate-50/50'
-                              }`}
-                            >
-                              <div className="mb-1.5 flex items-center justify-between px-1 text-[10.5px] font-medium text-slate-400">
-                                <span className="inline-flex items-center gap-1.5">
-                                  <span
-                                    className={`h-1.5 w-1.5 rounded-full ${
-                                      stageRunning
-                                        ? 'bg-sky-400 phasor-orb-pulse'
-                                        : stageCompleted
-                                          ? 'bg-emerald-400'
-                                          : 'bg-slate-300'
-                                    }`}
-                                  />
-                                  <span className="text-slate-600">
-                                    {t.delegationCard.stagePrefix}
-                                    {stagePos + 1}
-                                  </span>
-                                  <span className="text-slate-300">·</span>
-                                  <span className="text-sky-600">
-                                    {stage.items.length} {t.delegationCard.parallelStageBadge}
-                                  </span>
-                                </span>
-                              </div>
-                              <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-                                {stage.items.map(({ entry, originalIndex }) => {
-                                  const depNums = Array.isArray(
-                                    entry.delegationNode.meta?.dependsOnStepNumbers
-                                  )
-                                    ? (entry.delegationNode.meta?.dependsOnStepNumbers as number[])
-                                    : [];
-                                  return (
-                                    <div
-                                      key={entry.runId}
-                                      data-node-id={entry.delegationNode.id}
-                                      data-run-id={entry.runId}
-                                      className="min-w-0"
-                                    >
-                                      <DelegatedAgentCard
-                                        delegationNode={entry.delegationNode}
-                                        executionNodes={entry.executionNodes}
-                                        run={entry.run}
-                                        followUpTurns={entry.followUpTurns}
-                                        delegationMode={delegationMode}
-                                        stepNumber={originalIndex + 1}
-                                        dependsOnStepNumbers={depNums}
-                                        isSelected={selectedRunId === entry.runId}
-                                        onOpenDetail={onOpenDetail}
-                                        onTrace={onTrace}
-                                      />
-                                    </div>
-                                  );
-                                })}
-                              </div>
+                            <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2">
+                              {stage.items.map(({ entry, originalIndex }) => {
+                                const depNums = Array.isArray(
+                                  entry.delegationNode.meta?.dependsOnStepNumbers
+                                )
+                                  ? (entry.delegationNode.meta?.dependsOnStepNumbers as number[])
+                                  : [];
+                                return (
+                                  <div
+                                    key={entry.runId}
+                                    data-node-id={entry.delegationNode.id}
+                                    data-run-id={entry.runId}
+                                    className="h-full min-w-0"
+                                  >
+                                    <DelegatedAgentCard
+                                      delegationNode={entry.delegationNode}
+                                      executionNodes={entry.executionNodes}
+                                      run={entry.run}
+                                      followUpTurns={entry.followUpTurns}
+                                      delegationMode={delegationMode}
+                                      stepNumber={originalIndex + 1}
+                                      dependsOnStepNumbers={depNums}
+                                      compact
+                                      isSelected={selectedRunId === entry.runId}
+                                      onOpenDetail={onOpenDetail}
+                                      onTrace={onTrace}
+                                    />
+                                  </div>
+                                );
+                              })}
                             </div>
                           )}
                         </div>
@@ -1846,6 +2059,8 @@ export function DelegationGroupCard({
                   const entryFailed = entryStatus === 'failed';
                   const entryWarning = entryStatus === 'rate_limited' || entryStatus === 'cancelled';
                   const isPipeline = delegationMode === 'pipeline';
+                  const isLoop = delegationMode === 'loop';
+                  const isSequential = isPipeline || isLoop;
                   const nextEntry = !isLast ? entries[idx + 1] : null;
                   const nextStatus = nextEntry?.run?.status;
                   const relayState: PipelineRelayState =
@@ -1858,6 +2073,15 @@ export function DelegationGroupCard({
                           : (entryFailed || entryWarning) && (!nextStatus || nextStatus === 'queued')
                             ? 'blocked'
                             : 'pending';
+                  const entryLoopRound =
+                    typeof entry.delegationNode.meta?.loopRound === 'number'
+                      ? entry.delegationNode.meta.loopRound
+                      : 1;
+                  const nextLoopRound =
+                    typeof nextEntry?.delegationNode.meta?.loopRound === 'number'
+                      ? nextEntry.delegationNode.meta.loopRound
+                      : entryLoopRound;
+                  const isRoundLoopBack = isLoop && nextEntry != null && nextLoopRound > entryLoopRound;
 
                   return (
                     <div key={entry.runId} className="flex flex-col">
@@ -1865,7 +2089,7 @@ export function DelegationGroupCard({
                         ref={isFirst ? firstRowRef : isLast ? lastRowRef : undefined}
                         data-node-id={entry.delegationNode.id}
                         data-run-id={entry.runId}
-                        className={`relative flex items-stretch ${isPipeline ? '' : 'py-1.5'}`}
+                        className={`relative flex items-stretch ${isSequential ? '' : 'py-1.5'}`}
                       >
                         {/* Horizontal branch rail from vertical spine to delegated card */}
                         <div className="relative hidden w-12 shrink-0 items-center sm:flex md:w-16">
@@ -1925,13 +2149,21 @@ export function DelegationGroupCard({
                         </div>
                       </div>
 
-                      {/* Pipeline Vertical Optical Relay Effect between Step i and Step i+1 */}
-                      {isPipeline && !isLast && (
-                        <PipelineRelayConnector
-                          state={relayState}
-                          label={t.delegationCard.relayHandoff}
-                        />
-                      )}
+                      {/* Pipeline Vertical Optical Relay or Bounded-Loop Feedback Return Rail */}
+                      {isSequential && !isLast &&
+                        (isRoundLoopBack ? (
+                          <LoopFeedbackConnector
+                            nextRound={nextLoopRound}
+                            maxRounds={loopMaxConfiguredRounds}
+                            state={relayState}
+                            label={t.delegationCard.loopFeedbackRelay}
+                          />
+                        ) : (
+                          <PipelineRelayConnector
+                            state={relayState}
+                            label={t.delegationCard.relayHandoff}
+                          />
+                        ))}
                     </div>
                   );
                 })}
@@ -2827,7 +3059,9 @@ export function DelegationDetailDrawer({
                 <span>{t.delegationCard.retryStep}</span>
               </button>
             )}
-            {(delegationMode === 'pipeline' || delegationMode === 'dag') &&
+            {(delegationMode === 'pipeline' ||
+              delegationMode === 'dag' ||
+              delegationMode === 'loop') &&
               (isRootRunning || isFailed || isCancelled || isRateLimited || isQueued) && (
                 <button
                   type="button"

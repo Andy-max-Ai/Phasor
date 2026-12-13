@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clampLoopMaxRounds,
   detectExplicitDelegationMode,
+  evaluateLoopCriticVerdict,
   normalizeDelegationPlan
 } from '../services/delegation-plan.js';
 
@@ -67,6 +69,31 @@ describe('normalizeDelegationPlan (parallel, pipeline, fan-out/fan-in & diamond 
     expect(detectExplicitDelegationMode('请串行依次调用 @pi @claude 打招呼')).toBe('pipeline');
     expect(detectExplicitDelegationMode('先并后串：让 @codex 和 @claude 并行审，再汇总给 @pi')).toBe('dag');
     expect(detectExplicitDelegationMode('用菱形汇聚方式拆解再并行实施最后验收')).toBe('dag');
+    expect(detectExplicitDelegationMode('用迭代闭环让 @codex 实现再让 @claude 对抗审查')).toBe('loop');
+    expect(detectExplicitDelegationMode('Run a bounded loop with critic review')).toBe('loop');
     expect(detectExplicitDelegationMode('Help fix our GitHub Actions CI pipeline error')).toBeNull();
+  });
+
+  it('normalizes bounded loop mode, clamps maxRounds, and evaluates critic verdicts accurately', () => {
+    const plan = normalizeDelegationPlan('loop', [
+      { id: 'impl', rawMention: 'codex', body: 'Implement feature' },
+      { id: 'review', rawMention: 'claude', body: 'Review implementation and run tests' }
+    ]);
+    expect(plan.mode).toBe('loop');
+    expect(plan.stageCount).toBe(2);
+    expect(plan.steps[1].dependsOnStepIds).toEqual(['impl']);
+
+    expect(clampLoopMaxRounds(undefined)).toBe(3);
+    expect(clampLoopMaxRounds(0)).toBe(1);
+    expect(clampLoopMaxRounds(99)).toBe(5);
+    expect(clampLoopMaxRounds(2)).toBe(2);
+
+    expect(evaluateLoopCriticVerdict('Found 2 bugs.\nVERDICT: REVISE')).toBe('revise');
+    expect(evaluateLoopCriticVerdict('All tests passed.\nVERDICT: PASS')).toBe('pass');
+    expect(
+      evaluateLoopCriticVerdict('Example VERDICT: REVISE\nFinal check ok.\nVERDICT: PASS')
+    ).toBe('pass');
+    expect(evaluateLoopCriticVerdict('单测失败，仍存在 2 个问题需要修复')).toBe('revise');
+    expect(evaluateLoopCriticVerdict('审查通过，未发现问题')).toBe('pass');
   });
 });

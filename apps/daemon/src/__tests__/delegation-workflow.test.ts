@@ -493,4 +493,119 @@ describe('Delegation Workflow, Full Report Aggregation & Interactive Follow-Up',
     );
     expect(resultNodes).toHaveLength(3);
   }, 25_000);
+
+  it('dispatches bounded loop via MCP phasor_delegate_agents, injects critic verdict prompt, and emits loop_verdict status', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'phasor-loop-data-'));
+    const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'phasor-loop-repo-'));
+    const runtime = new PhasorRuntime(dataDir);
+    const terminals = new TerminalManager();
+    const app = createDaemonApp({
+      runtime,
+      terminals,
+      host: '127.0.0.1',
+      port: 4318,
+      dataDir
+    });
+    cleanups.push(() => {
+      terminals.closeAll();
+      runtime.dispose();
+      fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      fs.rmSync(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    });
+
+    const task = runtime.createTask(
+      CreateTaskInputSchema.parse({
+        title: 'Bounded Loop Delegation Task',
+        repoPath: repoDir,
+        activeAgentId: 'simulator',
+        useWorktree: false
+      })
+    );
+
+    const rpcRes = await app.request('/api/mcp/rpc', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Phasor-Task-Id': task.id
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'phasor_delegate_agents',
+          arguments: {
+            mode: 'loop',
+            maxRounds: 2,
+            summary: 'Implement and critic-review in a bounded loop',
+            rationale: '代码实现后需要对抗审查验证，未通过则回炉修复',
+            tasks: [
+              { id: 'worker', agent: 'simulator', capability: 'write', prompt: 'Implement parser' },
+              {
+                id: 'critic',
+                agent: 'simulator',
+                capability: 'readOnly',
+                prompt: 'Review parser and run tests'
+              }
+            ]
+          }
+        }
+      })
+    });
+
+    expect(rpcRes.status).toBe(200);
+    const rpcJson = (await rpcRes.json()) as {
+      result?: { isError?: boolean; content?: Array<{ text: string }> };
+    };
+    expect(rpcJson.result?.isError).not.toBe(true);
+    const payload = JSON.parse(rpcJson.result?.content?.[0]?.text ?? '{}') as {
+      ok: boolean;
+      mode: string;
+      maxRounds?: number;
+      dispatched: Array<{ runId: string; status: string }>;
+    };
+
+    expect(payload.ok).toBe(true);
+    expect(payload.mode).toBe('loop');
+    expect(payload.maxRounds).toBe(2);
+    expect(payload.dispatched).toHaveLength(2);
+    expect(payload.dispatched[0].status).toBe('running');
+    expect(payload.dispatched[1].status).toBe('queued');
+
+    const [workerStep, criticStep] = payload.dispatched;
+
+    await waitForCondition(() => {
+      const runs = runtime.listRuns(task.id);
+      const r1 = runs.find((r) => r.id === workerStep.runId);
+      const r2 = runs.find((r) => r.id === criticStep.runId);
+      const verdictNode = runtime
+        .listTreeNodes(task.id)
+        .find((n) => n.type === 'status' && n.meta?.kind === 'loop_verdict');
+      const synthNode = runtime
+        .listTreeNodes(task.id)
+        .find((n) => n.type === 'status' && n.meta?.isDelegationSynthesis === true);
+      const synthRun = synthNode ? runs.find((r) => r.id === synthNode.runId) : null;
+      return (
+        r1?.status === 'completed' &&
+        r2?.status === 'completed' &&
+        Boolean(verdictNode) &&
+        synthRun?.status === 'completed'
+      );
+    }, 20_000);
+
+    const nodes = runtime.listTreeNodes(task.id);
+    const workerDel = nodes.find((n) => n.type === 'delegation' && n.runId === workerStep.runId);
+    const criticDel = nodes.find((n) => n.type === 'delegation' && n.runId === criticStep.runId);
+    expect(workerDel?.meta?.delegationMode).toBe('loop');
+    expect(workerDel?.meta?.loopRound).toBe(1);
+    expect(workerDel?.meta?.loopMaxRounds).toBe(2);
+    expect(workerDel?.meta?.loopRole).toBe('worker');
+    expect(criticDel?.meta?.loopRole).toBe('critic');
+
+    const criticRun = runtime.listRuns(task.id).find((r) => r.id === criticStep.runId);
+    expect(criticRun?.prompt).toContain('VERDICT: PASS');
+
+    const verdictNode = nodes.find((n) => n.type === 'status' && n.meta?.kind === 'loop_verdict');
+    expect(verdictNode?.meta?.loopVerdict).toBe('pass');
+  }, 25_000);
 });

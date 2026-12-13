@@ -142,4 +142,32 @@ describe('extractShellWrappedPhasorDelegation (OMP & shell-wrapped MCP calls)', 
     expect(classified.delegationMode).toBe('dag');
     expect(classified.delegatedTasks?.map((t) => t.agentId)).toEqual(['codex', 'claude', 'pi']);
   });
+
+  it('classifies bounded loop phasor_delegate_agents calls as "loop"', () => {
+    const node: EventNode = {
+      id: 'n-loop-1',
+      taskId: 't-1',
+      runId: 'r-1',
+      parentId: null,
+      type: 'tool_call',
+      agentId: 'antigravity',
+      title: 'phasor_delegate_agents',
+      content: JSON.stringify({
+        mode: 'loop',
+        maxRounds: 3,
+        summary: 'Implement & critic review loop',
+        tasks: [
+          { id: 'impl', agent: 'codex', capability: 'write', prompt: 'Implement feature' },
+          { id: 'review', agent: 'claude', capability: 'readOnly', prompt: 'Review and run tests' }
+        ]
+      }),
+      meta: { toolName: 'phasor_delegate_agents', acpKind: 'other' },
+      createdAt: new Date().toISOString()
+    };
+
+    const classified = classifyToolCall(node);
+    expect(classified.category).toBe('subagent');
+    expect(classified.delegationMode).toBe('loop');
+    expect(classified.delegatedTasks?.map((t) => t.agentId)).toEqual(['codex', 'claude']);
+  });
 });

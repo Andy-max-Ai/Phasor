@@ -19,7 +19,7 @@ import {
 } from './orchestration.js';
 
 export const WORKBENCH_SKILL_NAME = 'phasor-workbench';
-export const WORKBENCH_SKILL_VERSION = 'phasor-workbench-v3';
+export const WORKBENCH_SKILL_VERSION = 'phasor-workbench-v4';
 
 export const BROWSER_SKILL_NAME = 'phasor-browser';
 export const BROWSER_SKILL_VERSION = 'phasor-browser-v3';
@@ -75,6 +75,12 @@ const TARGET_DIR_SPECS: SkillTargetDirSpec[] = [
     relRoot: ['.gemini', 'skills']
   },
   {
+    id: 'gemini-config',
+    agentId: 'gemini',
+    label: 'Gemini Config (~/.gemini/config/skills)',
+    relRoot: ['.gemini', 'config', 'skills']
+  },
+  {
     id: 'opencode',
     agentId: 'opencode',
     label: 'OpenCode (~/.config/opencode/skills)',
@@ -109,7 +115,7 @@ const TARGET_DIR_SPECS: SkillTargetDirSpec[] = [
 export function buildWorkbenchSkillStub(): string {
   return `---
 name: ${WORKBENCH_SKILL_NAME}
-description: Interact with the local Phasor multi-agent workbench (task context, checklist, sub-topics, board status) AND render live inline interactive HTML/UI previews, animation demos, design comparison cards, SVG/Mermaid diagrams, and local media directly inside Phasor chat.
+description: Interact with the local Phasor multi-agent workbench (task context, checklist, sub-topics, board status) AND render live inline interactive HTML/UI previews, React/JSX/Tailwind component cards, OpenAPI docs, animation demos, design comparison cards, SVG/Mermaid diagrams, and local media directly inside Phasor chat.
 ---
 <!-- ${WORKBENCH_SKILL_VERSION} -->
 
@@ -122,14 +128,17 @@ When running inside Phasor, these environment variables are injected automatical
 
 ## Inline Interactive Previews (Rendered Natively by Phasor for ALL Agents)
 Phasor's chat stream renders rich interactive cards directly inline for EVERY agent (not just one agent):
-- **Interactive UI Mockups, Animation Demos & Design Comparisons**: Whenever the user asks to preview, demonstrate, visualize, animate, or compare UI/style/layout variants directly in chat:
+- **Interactive HTML/CSS/JS Mockups, Animation Demos & Design Comparisons**: Whenever the user asks to preview, demonstrate, visualize, animate, or compare UI/style/layout variants directly in chat:
   1. Do at most 2–3 quick read-only checks for brand colors/motifs (NEVER write Python scripts to crop or pixel-measure PNGs).
-  2. Keep internal reasoning brief (< 500 words). NEVER draft full HTML/CSS/SVG/JS code inside thinking — write it directly in the final reply so output tokens are never exhausted during thinking.
+  2. Keep internal reasoning brief (< 500 words). NEVER draft full HTML/CSS/SVG/JS/JSX code inside thinking — write it directly in the final reply so output tokens are never exhausted during thinking.
   3. Output **ONE concise, self-contained fenced \`\`\`html-preview block** (~150–300 lines, pure HTML + inline \`<style>\` + inline \`<script>\` / \`<svg>\`, zero external CDN links) directly in your Markdown reply. Phasor automatically renders it as an interactive sandboxed auto-resizing preview card with Preview / Code / Expand / Copy controls.
+- **React / JSX / Tailwind Component Cards**: When the user asks for a React component preview or interactive prototype, you may output a self-contained fenced **\`\`\`tsx-preview** or **\`\`\`jsx-preview** block (exporting a default React component using React hooks \`useState\`/\`useEffect\`/\`useMemo\` and standard Tailwind classes, zero external imports/CDNs). Phasor transpiles and renders it live in an offline sandboxed iframe.
+- **OpenAPI / Swagger Interactive Docs**: Output a fenced **\`\`\`openapi** (or **\`\`\`swagger**) YAML/JSON spec block; Phasor renders collapsible tag-grouped endpoints, parameters, request bodies, and responses inline.
 - **DO NOT** return third-party cloud preview URLs (e.g. \`workbuddy.link\`) or only save a local \`.html\` / \`.gif\` file and tell the user to open it externally when the user asked to see it directly on this page.
 - **Diagrams**: Output standard fenced \`\`\`mermaid or \`\`\`svg blocks; Phasor renders them interactively with zoom & SVG export.
 - **Images / Video / Audio**: Reference generated local files (inside the workspace or artifact folder) using standard Markdown \`![caption](relative/or/absolute/path.png)\` (or \`.mp4\` / \`.mp3\`); Phasor streams and renders them inline.
 - **Math**: Standard LaTeX inline \`$...$\` and block \`$$...$$\` formulas are rendered via KaTeX.
+- **Workspace File Previews**: Files saved inside the workspace — including \`.json\`/\`.yaml\`/\`.toml\` (interactive tree & OpenAPI), \`.xlsx\`/\`.docx\`, \`.sqlite\`/\`.duckdb\`, \`.glb\`/\`.stl\`/\`.obj\` 3D models, \`.ttf\`/\`.woff2\` fonts, \`.zip\`/\`.tar.gz\` archives, \`.csv\`, and \`.pdf\` — can be referenced via clickable relative links and previewed natively in Phasor's right-hand Files panel.
 
 ## Preferred: Native MCP Tools (\`phasor-workbench\`)
 - \`phasor_get_task_context\` — Read current task title, description, checklist, parent/sub-topics.
@@ -510,6 +519,58 @@ export function syncWorkbenchSkillToAllAgents(skillContent: string, homeDir?: st
       writtenPaths.push(skillFile);
     } catch {
       // Ignore unwritable target directories without affecting other agents
+    }
+  }
+
+  // Also sync into isolated multi-account credential slots (~/.phasor/accounts/<agent>/<slot>/skills)
+  // and runtime provider config dirs (~/.phasor/runtime-configs/codebuddy/<slug>/skills) so agents
+  // launched with overridden CONFIG_DIR / HOME still discover phasor-workbench natively.
+  const phasorRoot = process.env.PHASOR_DATA_DIR || path.join(home, '.phasor');
+  const dynamicSkillRoots: string[] = [];
+  const collectSubdirSkills = (baseDir: string, nestedSubdir?: string) => {
+    try {
+      if (!fs.existsSync(baseDir)) return;
+      for (const entry of fs.readdirSync(baseDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const root = nestedSubdir
+          ? path.join(baseDir, entry.name, nestedSubdir, 'skills')
+          : path.join(baseDir, entry.name, 'skills');
+        dynamicSkillRoots.push(root);
+      }
+    } catch {
+      // Ignore unreadable account/runtime directories
+    }
+  };
+  const accountsRoot = path.join(phasorRoot, 'accounts');
+  try {
+    if (fs.existsSync(accountsRoot)) {
+      for (const agentEntry of fs.readdirSync(accountsRoot, { withFileTypes: true })) {
+        if (!agentEntry.isDirectory()) continue;
+        const agentDir = path.join(accountsRoot, agentEntry.name);
+        if (agentEntry.name === 'gemini') {
+          collectSubdirSkills(agentDir, '.gemini');
+        } else {
+          collectSubdirSkills(agentDir);
+        }
+      }
+    }
+  } catch {
+    // Ignore
+  }
+  collectSubdirSkills(path.join(phasorRoot, 'runtime-configs', 'codebuddy'));
+
+  for (const skillsRoot of dynamicSkillRoots) {
+    const skillDir = path.join(skillsRoot, 'phasor-workbench');
+    const skillFile = path.join(skillDir, 'SKILL.md');
+    try {
+      fs.mkdirSync(skillDir, { recursive: true });
+      const prev = fs.existsSync(skillFile) ? fs.readFileSync(skillFile, 'utf8') : null;
+      if (prev !== skillContent) {
+        fs.writeFileSync(skillFile, skillContent, 'utf8');
+      }
+      writtenPaths.push(skillFile);
+    } catch {
+      // Ignore unwritable isolated slot directories
     }
   }
   return writtenPaths;

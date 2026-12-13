@@ -204,6 +204,8 @@ export const DEFAULT_SETTINGS: PhasorSettings = {
     laserIntensity: 'standard',
     traceIconPreset: 'porcelain-mono',
     delegationHubPreset: 'mobius-ribbon',
+    chatBubbleStyle: 'porcelain-card',
+    chatTurnNavStyle: 'tick-minimap',
     desktopNotifications: true,
     soundEffects: false,
     autoCheckAgentUpdates: true,

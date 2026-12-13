@@ -1,4 +1,6 @@
 import type {
+  ChatBubbleStyle,
+  ChatTurnNavStyle,
   DelegationHubPreset,
   GeneralSettings,
   SystemDiagnostics,
@@ -13,6 +15,8 @@ import {
   FolderOpen,
   Keyboard,
   Link2,
+  ListTree,
+  MessageSquare,
   Palette,
   Power,
   RefreshCw,
@@ -463,6 +467,170 @@ export function GeneralSystemTab() {
                   </div>
                   <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-slate-500">
                     {locale === 'zh' ? preset.descZh : preset.descEn}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* User Message Bubble Style */}
+      <div className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+        <div className="flex items-start gap-2">
+          <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
+          <div>
+            <div className="font-semibold text-slate-900">
+              {t.settings.generalTab.chatBubbleStyleLabel}
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-500">
+              {t.settings.generalTab.chatBubbleStyleDesc}
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {(
+            ['porcelain-card', 'porcelain-pill', 'editorial-strip', 'editorial-quote'] as ChatBubbleStyle[]
+          ).map((styleId) => {
+            const current: ChatBubbleStyle = gen.chatBubbleStyle ?? 'porcelain-card';
+            const active = current === styleId;
+            const meta = t.settings.generalTab.chatBubbleStyles[styleId];
+            return (
+              <button
+                key={styleId}
+                type="button"
+                onClick={() => void patchGen({ chatBubbleStyle: styleId })}
+                className={`flex flex-col gap-2 rounded-xl border p-3 text-left transition ${
+                  active
+                    ? 'border-sky-500 bg-sky-50/35 ring-1 ring-sky-500/20'
+                    : 'border-slate-200/85 bg-white hover:border-slate-300 hover:bg-slate-50/60'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-900">{meta.name}</span>
+                  <span
+                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                      active
+                        ? 'border-sky-600 bg-sky-600 text-white'
+                        : 'border-slate-300 bg-white'
+                    }`}
+                  >
+                    {active && <Check className="h-2.5 w-2.5" />}
+                  </span>
+                </div>
+                <div className="flex h-12 items-center rounded-lg border border-slate-200/70 bg-[#F5F6F8] px-2.5">
+                  {styleId === 'porcelain-card' && (
+                    <div className="ml-auto rounded-[12px] rounded-br-[4px] border border-slate-200/90 bg-white px-2.5 py-1 text-[10.5px] text-slate-700 shadow-[0_1px_4px_rgba(15,23,42,0.06)]">
+                      {locale === 'zh' ? '帮我检查一下这段逻辑' : 'Check this logic'}
+                    </div>
+                  )}
+                  {styleId === 'porcelain-pill' && (
+                    <div className="ml-auto rounded-[12px] rounded-br-[4px] bg-[#E8EEF6] px-2.5 py-1 text-[10.5px] text-slate-700">
+                      {locale === 'zh' ? '帮我检查一下这段逻辑' : 'Check this logic'}
+                    </div>
+                  )}
+                  {styleId === 'editorial-strip' && (
+                    <div className="w-full rounded-md rounded-l-[2px] border border-slate-200/80 border-l-[3px] border-l-sky-500 bg-white px-2.5 py-1 text-[10.5px] text-slate-700">
+                      {locale === 'zh' ? '帮我检查一下这段逻辑' : 'Check this logic'}
+                    </div>
+                  )}
+                  {styleId === 'editorial-quote' && (
+                    <div className="w-full border-b border-slate-300/80 pb-1 text-left">
+                      <div className="font-mono text-[8.5px] font-semibold text-sky-600 uppercase">
+                        Prompt #1
+                      </div>
+                      <div className="truncate text-[10.5px] font-medium text-slate-800">
+                        {locale === 'zh' ? '帮我检查一下这段逻辑' : 'Check this logic'}
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <p className="text-[11px] leading-relaxed text-slate-500">{meta.desc}</p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Side Turn Navigator Style */}
+      <div className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+        <div className="flex items-start gap-2">
+          <ListTree className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
+          <div>
+            <div className="font-semibold text-slate-900">
+              {t.settings.generalTab.chatTurnNavLabel}
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-500">
+              {t.settings.generalTab.chatTurnNavDesc}
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {(
+            ['tick-minimap', 'dot-rail', 'numbered-badges', 'mini-bubbles', 'off'] as ChatTurnNavStyle[]
+          ).map((navId) => {
+            const current: ChatTurnNavStyle = gen.chatTurnNavStyle ?? 'tick-minimap';
+            const active = current === navId;
+            const meta = t.settings.generalTab.chatTurnNavStyles[navId];
+            return (
+              <button
+                key={navId}
+                type="button"
+                onClick={() => void patchGen({ chatTurnNavStyle: navId })}
+                className={`flex items-center gap-3 rounded-xl border p-3 text-left transition ${
+                  active
+                    ? 'border-indigo-500 bg-indigo-50/35 ring-1 ring-indigo-500/20'
+                    : 'border-slate-200/85 bg-white hover:border-slate-300 hover:bg-slate-50/60'
+                }`}
+              >
+                <div className="flex h-12 w-10 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-slate-200/70 bg-[#F5F6F8]">
+                  {navId === 'dot-rail' && (
+                    <>
+                      <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />
+                      <span className="h-3 w-1.5 rounded-full bg-sky-500" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />
+                    </>
+                  )}
+                  {navId === 'tick-minimap' && (
+                    <div className="flex flex-col items-start gap-1">
+                      <span className="h-[2.5px] w-3 rounded-full bg-slate-300" />
+                      <span className="h-[2.5px] w-5 rounded-full bg-sky-500" />
+                      <span className="h-[2.5px] w-3.5 rounded-full bg-slate-300" />
+                    </div>
+                  )}
+                  {navId === 'numbered-badges' && (
+                    <div className="flex flex-col items-center gap-0.5 font-mono text-[8px]">
+                      <span className="flex h-3 w-3 items-center justify-center rounded-full text-slate-400">1</span>
+                      <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-sky-500 font-bold text-white">2</span>
+                      <span className="flex h-3 w-3 items-center justify-center rounded-full text-slate-400">3</span>
+                    </div>
+                  )}
+                  {navId === 'mini-bubbles' && (
+                    <div className="flex flex-col items-start gap-1">
+                      <span className="flex items-center gap-0.5"><span className="h-1 w-1 rounded-full bg-orange-500" /><span className="h-1 w-3 rounded-full bg-slate-300" /></span>
+                      <span className="flex items-center gap-0.5"><span className="h-1 w-1 rounded-full bg-sky-500" /><span className="h-1 w-4 rounded-full bg-sky-500" /></span>
+                      <span className="flex items-center gap-0.5"><span className="h-1 w-1 rounded-full bg-violet-500" /><span className="h-1 w-2.5 rounded-full bg-slate-300" /></span>
+                    </div>
+                  )}
+                  {navId === 'off' && (
+                    <span className="font-mono text-[9px] text-slate-400">OFF</span>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="truncate font-semibold text-slate-900">{meta.name}</span>
+                    <span
+                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                        active
+                          ? 'border-indigo-600 bg-indigo-600 text-white'
+                          : 'border-slate-300 bg-white'
+                      }`}
+                    >
+                      {active && <Check className="h-2.5 w-2.5" />}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-slate-500">
+                    {meta.desc}
                   </p>
                 </div>
               </button>

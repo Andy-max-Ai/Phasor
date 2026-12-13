@@ -95,11 +95,13 @@ function toProviderModelOptions(provider: UnifiedProvider): AgentModelOption[] {
 export function ComposerBox({
   task,
   activeRun,
-  variant = 'full'
+  variant = 'full',
+  restoredDraft
 }: {
   task: Task;
   activeRun?: Run;
   variant?: 'full' | 'canvas';
+  restoredDraft?: { text: string; attachments: UploadedAttachment[]; nonce: number } | null;
 }) {
   const {
     agents,
@@ -128,6 +130,22 @@ export function ComposerBox({
 
   const [prompt, setPrompt] = useState('');
   const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
+  const lastRestoredNonceRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!restoredDraft || restoredDraft.nonce === lastRestoredNonceRef.current) return;
+    lastRestoredNonceRef.current = restoredDraft.nonce;
+    setPrompt(restoredDraft.text);
+    setAttachments(restoredDraft.attachments);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        const pos = restoredDraft.text.length;
+        el.setSelectionRange(pos, pos);
+      }
+    });
+  }, [restoredDraft]);
   const [uploadingAtt, setUploadingAtt] = useState(false);
   const [sending, setSending] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);

@@ -3992,6 +3992,63 @@ rl.on('line', async (line) => {
     return this.store.listRuns(taskId);
   }
 
+  undoToPromptNode(
+    taskId: string,
+    nodeId: string
+  ): {
+    task: Task;
+    nodes: EventNode[];
+    runs: Run[];
+    restoredContent: string;
+  } {
+    const task = this.store.getTask(taskId);
+    if (!task) {
+      throw new Error(`Task not found: ${taskId}`);
+    }
+    this.cancelTaskRuns(taskId);
+    for (const [key, inflight] of this.inFlightNodes.entries()) {
+      if (inflight.taskId === taskId) {
+        this.inFlightNodes.delete(key);
+      }
+    }
+
+    const allNodes = this.trees.list(taskId);
+    const targetIdx = allNodes.findIndex((n) => n.id === nodeId && n.type === 'prompt');
+    if (targetIdx < 0) {
+      throw new Error(`Prompt node not found: ${nodeId}`);
+    }
+
+    const targetNode = allNodes[targetIdx];
+    const keptNodes = allNodes.slice(0, targetIdx);
+    const removedNodes = allNodes.slice(targetIdx);
+
+    const keptRunIds = new Set(keptNodes.map((n) => n.runId).filter(Boolean));
+    const removedRunIds = new Set(
+      removedNodes
+        .map((n) => n.runId)
+        .filter((rid): rid is string => Boolean(rid) && !keptRunIds.has(rid))
+    );
+
+    this.trees.replace(taskId, keptNodes);
+    this.store.deleteRunsByIds(taskId, removedRunIds);
+
+    const updatedTask: Task = {
+      ...task,
+      status: keptNodes.length > 0 ? 'review' : 'todo',
+      sessionIds: {},
+      updatedAt: new Date().toISOString()
+    };
+    this.store.upsertTask(updatedTask);
+    this.broadcast({ event: 'task.updated', payload: updatedTask });
+
+    return {
+      task: updatedTask,
+      nodes: keptNodes,
+      runs: this.store.listRuns(taskId),
+      restoredContent: targetNode.content
+    };
+  }
+
   listTreeNodes(taskId: string): EventNode[] {
     const persisted = this.trees.list(taskId);
     const inFlight = [...this.inFlightNodes.values()].filter((n) => n.taskId === taskId);

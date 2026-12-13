@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -5,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { EventNode, Task } from '@phasor/protocol';
 import {
   buildAgentSwitchContextPrompt,
+  captureGitDiff,
   captureGitDiffAsync,
   collectAgentSwitchContextNodes,
   EventTreeStore,
@@ -307,5 +309,51 @@ describe('cross-agent switch context sync', () => {
     expect(check.shouldInject).toBe(true);
     expect(check.isIncremental).toBe(false);
     expect(check.contextNodes).toHaveLength(2);
+  });
+
+  it('preserves full filename on unstaged first line in captureGitDiff and encrypts all secret categories at rest', () => {
+    const dir = makeTempDir();
+    execFileSync('git', ['init'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@phasor.dev'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Phasor Test'], { cwd: dir, stdio: 'ignore' });
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'src', 'index.ts'), 'export const v = 1;\n', 'utf8');
+    execFileSync('git', ['add', '.'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
+    // Unstaged modification on first file produces " M src/index.ts"
+    fs.writeFileSync(path.join(dir, 'src', 'index.ts'), 'export const v = 2;\n', 'utf8');
+
+    const diff = captureGitDiff(dir);
+    expect(diff.changedFiles).toContain('src/index.ts');
+    expect(diff.changedFiles).not.toContain('rc/index.ts');
+
+    // Verify all extended secret fields are encrypted in state.json and decrypt() preserves ciphertext on key mismatch
+    const dataDir = makeTempDir();
+    const store = new PhasorStore(dataDir);
+    const cur = store.getSettings();
+    store.saveSettings({
+      ...cur,
+      remote: {
+        ...cur.remote,
+        relay: {
+          ...cur.remote.relay,
+          sharedSecret: 'relay-secret-xyz-123'
+        }
+      },
+      voice: {
+        ...cur.voice,
+        customSttApiKey: 'stt-key-abc-456'
+      }
+    });
+    const rawDisk = fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8');
+    expect(rawDisk).not.toContain('relay-secret-xyz-123');
+    expect(rawDisk).not.toContain('stt-key-abc-456');
+    expect(rawDisk).toContain('enc:v1:');
+
+    const vaultA = new LocalSecretVault(makeTempDir());
+    const vaultB = new LocalSecretVault(makeTempDir());
+    const enc = vaultA.encrypt('super-secret-value');
+    // Mismatched vault preserves ciphertext instead of wiping to ''
+    expect(vaultB.decrypt(enc)).toBe(enc);
   });
 });

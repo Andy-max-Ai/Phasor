@@ -22,8 +22,20 @@ function runGit(args: string[], cwd: string): string {
   return execFileSync('git', args, {
     cwd,
     encoding: 'utf8',
+    windowsHide: true,
+    maxBuffer: 10 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe']
   }).trim();
+}
+
+function runGitRaw(args: string[], cwd: string): string {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    windowsHide: true,
+    maxBuffer: 10 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe']
+  }).replace(/[\r\n]+$/, '');
 }
 
 async function runGitAsync(args: string[], cwd: string): Promise<string> {
@@ -34,6 +46,32 @@ async function runGitAsync(args: string[], cwd: string): Promise<string> {
     maxBuffer: 10 * 1024 * 1024
   });
   return stdout.trim();
+}
+
+async function runGitRawAsync(args: string[], cwd: string): Promise<string> {
+  const { stdout } = await execFileAsync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    windowsHide: true,
+    maxBuffer: 10 * 1024 * 1024
+  });
+  return stdout.replace(/[\r\n]+$/, '');
+}
+
+function parsePorcelainStatusFiles(statusOut: string): string[] {
+  const changedFiles = new Set<string>();
+  for (const line of statusOut.split(/\r?\n/)) {
+    if (line.length < 4) continue;
+    const statusCode = line.slice(0, 2);
+    let filePart = line.slice(3).trim();
+    if (!filePart) continue;
+    // For renames/copies ("R  old -> new"), record the destination path
+    if ((statusCode.includes('R') || statusCode.includes('C')) && filePart.includes(' -> ')) {
+      filePart = filePart.split(' -> ').pop()?.trim() ?? filePart;
+    }
+    if (filePart) changedFiles.add(filePart);
+  }
+  return Array.from(changedFiles);
 }
 
 export async function isGitRepositoryAsync(dirPath: string): Promise<boolean> {
@@ -107,12 +145,12 @@ export function provisionWorktree(params: {
   fs.mkdirSync(resolvedRepo, { recursive: true });
 
   const gitRepo = isGitRepository(resolvedRepo);
-  let hasTrackedFiles = false;
+  let hasCommits = false;
   if (gitRepo) {
     try {
-      hasTrackedFiles = Boolean(runGit(['ls-files'], resolvedRepo));
+      hasCommits = Boolean(runGit(['rev-parse', '--verify', 'HEAD'], resolvedRepo));
     } catch {
-      hasTrackedFiles = false;
+      hasCommits = false;
     }
   }
 
@@ -124,7 +162,7 @@ export function provisionWorktree(params: {
       ? params.baseBranch.trim()
       : null;
 
-  if (!gitRepo || !params.useWorktree || !hasTrackedFiles) {
+  if (!gitRepo || !params.useWorktree || !hasCommits) {
     let branchName = 'workspace';
     if (gitRepo) {
       if (cleanBaseBranch) {
@@ -212,7 +250,6 @@ export function captureGitDiff(worktreePath: string): GitDiffSnapshot {
 
   let stat = '';
   let diff = '';
-  const changedFiles = new Set<string>();
 
   try {
     stat = runGit(['diff', '--stat'], worktreePath);
@@ -226,21 +263,18 @@ export function captureGitDiff(worktreePath: string): GitDiffSnapshot {
     diff = '';
   }
 
+  let changedFiles: string[] = [];
   try {
-    const statusOut = runGit(['status', '--porcelain'], worktreePath);
-    for (const line of statusOut.split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      const filePart = line.slice(3).trim();
-      if (filePart) changedFiles.add(filePart);
-    }
+    const statusOut = runGitRaw(['-c', 'core.quotepath=false', 'status', '--porcelain'], worktreePath);
+    changedFiles = parsePorcelainStatusFiles(statusOut);
   } catch {
     // Ignore status errors
   }
 
   return {
-    stat: stat || (changedFiles.size > 0 ? `${changedFiles.size} file(s) changed` : 'Working tree clean'),
+    stat: stat || (changedFiles.length > 0 ? `${changedFiles.length} file(s) changed` : 'Working tree clean'),
     diff,
-    changedFiles: Array.from(changedFiles)
+    changedFiles
   };
 }
 
@@ -290,24 +324,18 @@ export async function captureGitDiffAsync(worktreePath: string): Promise<GitDiff
   const [statRes, diffRes, statusRes] = await Promise.allSettled([
     runGitAsync(['diff', '--stat'], worktreePath),
     runGitAsync(['diff'], worktreePath),
-    runGitAsync(['status', '--porcelain'], worktreePath)
+    runGitRawAsync(['-c', 'core.quotepath=false', 'status', '--porcelain'], worktreePath)
   ]);
 
   const stat = statRes.status === 'fulfilled' ? statRes.value : '';
   const diff = diffRes.status === 'fulfilled' ? diffRes.value : '';
-  const changedFiles = new Set<string>();
-  if (statusRes.status === 'fulfilled') {
-    for (const line of statusRes.value.split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      const filePart = line.slice(3).trim();
-      if (filePart) changedFiles.add(filePart);
-    }
-  }
+  const changedFiles =
+    statusRes.status === 'fulfilled' ? parsePorcelainStatusFiles(statusRes.value) : [];
 
   return {
-    stat: stat || (changedFiles.size > 0 ? `${changedFiles.size} file(s) changed` : 'Working tree clean'),
+    stat: stat || (changedFiles.length > 0 ? `${changedFiles.length} file(s) changed` : 'Working tree clean'),
     diff,
-    changedFiles: Array.from(changedFiles)
+    changedFiles
   };
 }
 

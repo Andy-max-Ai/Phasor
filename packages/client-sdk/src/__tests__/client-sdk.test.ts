@@ -109,4 +109,46 @@ describe('@phasor/client-sdk', () => {
     expect(wsClient.getTelemetry().status).toBe('disconnected');
     vi.useRealTimers();
   });
+
+  it('ignores stale socket close and message events after repeated start()', () => {
+    const sockets: Array<WebSocketLike & { closedCount: number }> = [];
+    const events: string[] = [];
+
+    const wsClient = new PhasorWsClient({
+      getUrl: () => 'ws://127.0.0.1:4318/ws',
+      createWebSocket: () => {
+        const sock: WebSocketLike & { closedCount: number } = {
+          onopen: null,
+          onclose: null,
+          onerror: null,
+          onmessage: null,
+          closedCount: 0,
+          close() {
+            this.closedCount += 1;
+          }
+        };
+        sockets.push(sock);
+        return sock;
+      },
+      onEvent: (evt) => events.push(evt.event)
+    });
+
+    wsClient.start();
+    wsClient.start();
+    expect(sockets.length).toBe(2);
+    expect(sockets[0]!.closedCount).toBe(1);
+
+    sockets[1]!.onopen?.();
+    expect(wsClient.getTelemetry().status).toBe('connected');
+
+    // Stale socket events must be ignored
+    sockets[0]!.onmessage?.({
+      data: JSON.stringify({ event: 'task.deleted', payload: { id: 'stale' } })
+    });
+    sockets[0]!.onclose?.();
+    expect(events).toEqual([]);
+    expect(wsClient.getTelemetry().status).toBe('connected');
+
+    wsClient.stop();
+  });
 });

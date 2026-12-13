@@ -740,7 +740,9 @@ export function registerTaskRoutes(
   });
 
   app.post('/api/tasks/:id/worktree/cleanup', (c) => {
-    const updated = runtime.cleanupTaskWorktree(c.req.param('id'));
+    const id = c.req.param('id');
+    terminals.closeTask(id);
+    const updated = runtime.cleanupTaskWorktree(id);
     if (!updated) return c.json({ error: 'Task not found' }, 404);
     return c.json(updated);
   });

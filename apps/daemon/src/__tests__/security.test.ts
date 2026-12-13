@@ -212,4 +212,42 @@ describe('daemon HTTP app', () => {
     });
     expect(tunnelArgs.slice(-2)).toEqual(['--', 'alice@example.com']);
   });
+
+  it('preserves existing sibling secrets and webhooks on partial nested PATCH /api/settings', async () => {
+    const { app, runtime } = createTestDaemon();
+    runtime.updateSettings({
+      channels: {
+        allowLanAccess: false,
+        requireAccessToken: true,
+        accessToken: 'keep-my-secret-token-777',
+        webhooks: [
+          {
+            id: 'wh-1',
+            name: 'Ops Hook',
+            kind: 'generic',
+            url: 'https://hooks.example.com/1',
+            enabled: true,
+            events: ['run.completed'],
+            secret: 'wh-secret-888'
+          }
+        ]
+      }
+    });
+
+    // Send a partial nested patch with ONLY allowLanAccess
+    const res = await app.request('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channels: { allowLanAccess: true } })
+    });
+    expect(res.status).toBe(200);
+
+    // Existing token, requireAccessToken, and webhooks MUST NOT be wiped by Zod defaults
+    const rawAfter = runtime.getRawSettings();
+    expect(rawAfter.channels.allowLanAccess).toBe(true);
+    expect(rawAfter.channels.requireAccessToken).toBe(true);
+    expect(rawAfter.channels.accessToken).toBe('keep-my-secret-token-777');
+    expect(rawAfter.channels.webhooks).toHaveLength(1);
+    expect(rawAfter.channels.webhooks[0]?.secret).toBe('wh-secret-888');
+  });
 });

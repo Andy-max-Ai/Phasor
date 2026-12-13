@@ -1974,8 +1974,14 @@ export function startAgentLoginFlow(params: {
       : 0;
 
   if (agentId === 'antigravity' && envOverrides.PHASOR_AGY_SLOT_DIR) {
-    const defaultBackupDir = path.join(dataDir, 'accounts', 'antigravity', '_default_local');
-    captureAntigravityCredentialsToSlot(defaultBackupDir);
+    const gemDir = path.join(os.homedir(), '.gemini');
+    const markerFile = path.join(gemDir, '.phasor-active-agy-slot');
+    const currentActive = fs.existsSync(markerFile) ? fs.readFileSync(markerFile, 'utf8').trim() : '';
+    const backupDir =
+      currentActive && fs.existsSync(currentActive)
+        ? currentActive
+        : path.join(dataDir, 'accounts', 'antigravity', '_default_local');
+    captureAntigravityCredentialsToSlot(backupDir);
   }
 
   let command = '';
@@ -2115,6 +2121,13 @@ export function startAgentLoginFlow(params: {
     if (agentId === 'antigravity') {
       if (envOverrides.PHASOR_AGY_SLOT_DIR) {
         captureAntigravityCredentialsToSlot(envOverrides.PHASOR_AGY_SLOT_DIR);
+        const gemDir = path.join(os.homedir(), '.gemini');
+        fs.mkdirSync(gemDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(gemDir, '.phasor-active-agy-slot'),
+          envOverrides.PHASOR_AGY_SLOT_DIR,
+          'utf8'
+        );
       }
       // Only trust antigravity-acp-meta.json on forceReauth if the file actually updated during this login;
       // otherwise it may hold a stale email from a previous account.

@@ -253,6 +253,7 @@ function resolveBundledDaemonPath(): string | null {
 
 export class RemoteBridgeManager {
   private readonly connections = new Map<string, ManagedConnection>();
+  private readonly inflightConnects = new Map<string, Promise<RuntimeTargetConnectionState>>();
   private readonly localInfo: LocalDaemonDescriptor;
   private readonly onLog?: (level: 'info' | 'warn' | 'error', msg: string) => void;
 
@@ -386,6 +387,21 @@ export class RemoteBridgeManager {
       return this.getLocalTargetEntry().state;
     }
 
+    const inflight = this.inflightConnects.get(target.id);
+    if (inflight) {
+      return inflight;
+    }
+
+    const work = this.connectTargetInternal(target).finally(() => {
+      if (this.inflightConnects.get(target.id) === work) {
+        this.inflightConnects.delete(target.id);
+      }
+    });
+    this.inflightConnects.set(target.id, work);
+    return work;
+  }
+
+  private async connectTargetInternal(target: RuntimeTarget): Promise<RuntimeTargetConnectionState> {
     const existing = this.connections.get(target.id);
     if (existing?.state.status === 'connected' && existing.state.localUrl) {
       const health = await probeDaemonHealth(existing.state.localUrl, 1500);

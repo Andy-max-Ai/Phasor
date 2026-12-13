@@ -104,6 +104,18 @@ export function RemoteHostsTab() {
     void loadTunnels();
   }, []);
 
+  const [relayUrlDraft, setRelayUrlDraft] = useState(relayCfg.relayUrl);
+  const [relayDeviceIdDraft, setRelayDeviceIdDraft] = useState(relayCfg.deviceId);
+  const [relaySecretDraft, setRelaySecretDraft] = useState('');
+
+  useEffect(() => {
+    setRelayUrlDraft(relayCfg.relayUrl);
+  }, [relayCfg.relayUrl]);
+
+  useEffect(() => {
+    setRelayDeviceIdDraft(relayCfg.deviceId);
+  }, [relayCfg.deviceId]);
+
   const updateRelay = async (patch: Partial<typeof relayCfg>) => {
     await saveSettings({
       remote: {
@@ -711,21 +723,38 @@ export function RemoteHostsTab() {
 
           <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
             <input
-              value={relayCfg.relayUrl}
-              onChange={(e) => void updateRelay({ relayUrl: e.target.value })}
+              value={relayUrlDraft}
+              onChange={(e) => setRelayUrlDraft(e.target.value)}
+              onBlur={() => {
+                if (relayUrlDraft !== relayCfg.relayUrl) {
+                  void updateRelay({ relayUrl: relayUrlDraft });
+                }
+              }}
               placeholder="wss://relay.your-domain.com/ws"
               className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-[11px] outline-none focus:border-sky-400"
             />
             <input
-              value={relayCfg.deviceId}
-              onChange={(e) => void updateRelay({ deviceId: e.target.value })}
+              value={relayDeviceIdDraft}
+              onChange={(e) => setRelayDeviceIdDraft(e.target.value)}
+              onBlur={() => {
+                if (relayDeviceIdDraft !== relayCfg.deviceId) {
+                  void updateRelay({ deviceId: relayDeviceIdDraft });
+                }
+              }}
               placeholder={isZh ? '设备 ID（如 phasor-xxx）' : 'Device ID (phasor-xxx)'}
               className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-[11px] outline-none focus:border-sky-400"
             />
             <input
               type="password"
-              value={relayCfg.sharedSecret}
-              onChange={(e) => void updateRelay({ sharedSecret: e.target.value })}
+              value={relaySecretDraft}
+              onChange={(e) => setRelaySecretDraft(e.target.value)}
+              onBlur={() => {
+                const trimmed = relaySecretDraft.trim();
+                if (trimmed) {
+                  setRelaySecretDraft('');
+                  void updateRelay({ sharedSecret: trimmed });
+                }
+              }}
               placeholder={
                 relayCfg.hasSharedSecret
                   ? '••••••••'

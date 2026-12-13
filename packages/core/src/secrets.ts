@@ -47,6 +47,12 @@ export class LocalSecretVault {
         // Fall through to regenerate if unreadable
       }
     }
+    const osEncFile = path.join(path.dirname(this.keyFile), '.phasor-key.osenc');
+    if (fs.existsSync(osEncFile)) {
+      throw new Error(
+        `Detected OS-keychain-protected key (${osEncFile}) without PHASOR_MASTER_KEY_HEX. Start Phasor Desktop or pass PHASOR_MASTER_KEY_HEX so existing encrypted secrets are not overwritten.`
+      );
+    }
     const fresh = crypto.randomBytes(KEY_BYTES);
     fs.writeFileSync(this.keyFile, fresh.toString('hex'), {
       encoding: 'utf8',
@@ -89,7 +95,8 @@ export class LocalSecretVault {
       const decrypted = Buffer.concat([decipher.update(data), decipher.final()]);
       return decrypted.toString('utf8');
     } catch {
-      return '';
+      // Preserve ciphertext instead of returning '' so a mismatched key never silently wipes secrets on save()
+      return value;
     }
   }
 

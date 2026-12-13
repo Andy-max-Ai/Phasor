@@ -354,6 +354,7 @@ export class PhasorRuntime {
   >();
   private deltaFlushTimer: ReturnType<typeof setTimeout> | null = null;
   private boundPort: number | null = null;
+  private disposed = false;
 
   setBoundPort(port: number): void {
     this.boundPort = port;
@@ -509,6 +510,7 @@ export class PhasorRuntime {
   }
 
   dispose(): void {
+    this.disposed = true;
     if (this.startupTimer) {
       clearTimeout(this.startupTimer);
       this.startupTimer = null;
@@ -521,6 +523,31 @@ export class PhasorRuntime {
       clearInterval(this.updateCheckTimer);
       this.updateCheckTimer = null;
     }
+    for (const controller of this.activeControllers.values()) {
+      try {
+        controller.abort();
+      } catch {
+        // Ignore abort error
+      }
+    }
+    this.activeControllers.clear();
+    for (const timer of this.autoArchiveTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.autoArchiveTimers.clear();
+    if (this.deltaFlushTimer) {
+      clearTimeout(this.deltaFlushTimer);
+      this.deltaFlushTimer = null;
+    }
+    for (const [qId, entry] of this.pendingQuestions.entries()) {
+      this.pendingQuestions.delete(qId);
+      entry.resolve({ answers: {}, cancelled: true });
+    }
+    for (const [aId, entry] of this.pendingApprovals.entries()) {
+      this.pendingApprovals.delete(aId);
+      entry.resolve({ approved: false });
+    }
+    disposeAcpSessionPool();
     this.browserBridge.dispose();
     this.computerUse.dispose();
     this.bot.dispose();
@@ -1111,7 +1138,14 @@ export class PhasorRuntime {
       hasBraveApiKey: Boolean(raw.webSearch?.braveApiKey),
       braveApiKey: raw.webSearch?.braveApiKey ? '••••••••' : ''
     };
-    return { ...raw, engines, channels, providers, taskPlugins, remote, voice, webSearch, bot };
+    const customAcpAgents = (raw.customAcpAgents ?? []).map((agent) => {
+      const sanitizedEnv: Record<string, string> = {};
+      for (const [k, v] of Object.entries(agent.env ?? {})) {
+        sanitizedEnv[k] = /token|key|secret|password|auth/i.test(k) && v ? '••••••••' : v;
+      }
+      return { ...agent, env: sanitizedEnv };
+    });
+    return { ...raw, engines, customAcpAgents, channels, providers, taskPlugins, remote, voice, webSearch, bot };
   }
 
   updateSettings(patch: Partial<PhasorSettings>): PhasorSettings {
@@ -1259,9 +1293,20 @@ export class PhasorRuntime {
       };
     }
 
+    const nextCustomAcpAgents = patch.customAcpAgents
+      ? patch.customAcpAgents.map((agent) => {
+          const prev = (cur.customAcpAgents ?? []).find((p) => p.id === agent.id);
+          const mergedEnv: Record<string, string> = {};
+          for (const [k, v] of Object.entries(agent.env ?? {})) {
+            mergedEnv[k] = v === '••••••••' && prev?.env?.[k] ? prev.env[k] : v;
+          }
+          return { ...agent, env: mergedEnv };
+        })
+      : (cur.customAcpAgents ?? []);
+
     const next: PhasorSettings = {
       engines: nextEngines,
-      customAcpAgents: patch.customAcpAgents ?? cur.customAcpAgents ?? [],
+      customAcpAgents: nextCustomAcpAgents,
       proxy: patch.proxy ? { ...cur.proxy, ...patch.proxy } : cur.proxy,
       quotaDisplay: patch.quotaDisplay
         ? { ...cur.quotaDisplay, ...patch.quotaDisplay }
@@ -3607,7 +3652,12 @@ rl.on('line', async (line) => {
     const existing = this.store.getTask(taskId);
     if (!existing) return null;
     this.cancelTaskRuns(taskId);
-    removeWorktree(existing.repoPath, existing.worktreePath);
+    disposeAcpSessionPool(`${taskId}:`);
+    const isSharedChild =
+      Boolean(existing.parentTaskId) && existing.worktreeMode === 'shared_parent';
+    if (!isSharedChild) {
+      removeWorktree(existing.repoPath, existing.worktreePath);
+    }
     return this.updateTask(taskId, {
       useWorktree: false,
       worktreePath: existing.repoPath
@@ -3882,6 +3932,32 @@ rl.on('line', async (line) => {
     this.cancelTaskRuns(id);
     disposeAcpSessionPool(`${id}:`);
     this.queuedRuns.delete(id);
+    this.autoReportWorkers.delete(id);
+    const archiveTimer = this.autoArchiveTimers.get(id);
+    if (archiveTimer) {
+      clearTimeout(archiveTimer);
+      this.autoArchiveTimers.delete(id);
+    }
+    for (const [qId, qEntry] of this.pendingQuestions.entries()) {
+      if (qEntry.request.taskId === id) {
+        this.resolveUserQuestion(qId, { answers: {}, cancelled: true });
+      }
+    }
+    for (const [batchId, batch] of this.delegationBatches.entries()) {
+      if (batch.taskId === id) {
+        this.delegationBatches.delete(batchId);
+        for (const [rId, mappedBatchId] of this.runToDelegationBatch.entries()) {
+          if (mappedBatchId === batchId) {
+            this.runToDelegationBatch.delete(rId);
+          }
+        }
+      }
+    }
+    for (const [key, node] of this.inFlightNodes.entries()) {
+      if (node.taskId === id) {
+        this.inFlightNodes.delete(key);
+      }
+    }
     // Never remove the parent's shared worktree when deleting a shared_parent sub-topic
     const isSharedChild =
       Boolean(existing.parentTaskId) && existing.worktreeMode === 'shared_parent';
@@ -3904,6 +3980,9 @@ rl.on('line', async (line) => {
     const ok = this.store.deleteTask(id);
     if (ok) {
       this.broadcast({ event: 'task.deleted', payload: { id } });
+      if (existing.parentTaskId) {
+        this.tryWakeParentAfterWorkers(existing.parentTaskId);
+      }
     }
     return ok;
   }
@@ -3964,6 +4043,7 @@ rl.on('line', async (line) => {
           resolve({ answers: {}, cancelled: true });
         }
       }, params.timeoutMs ?? 10 * 60_000);
+      timeout.unref?.();
       this.pendingQuestions.set(questionId, {
         request: req,
         resolve: (result) => {
@@ -5682,6 +5762,12 @@ rl.on('line', async (line) => {
       }
     }
 
+    for (const [questionId, entry] of this.pendingQuestions.entries()) {
+      if (entry.request.runId === runId || (!entry.request.runId && entry.request.taskId === existing.taskId)) {
+        this.resolveUserQuestion(questionId, { answers: {}, cancelled: true });
+      }
+    }
+
     const existingNodes = this.trees.list(existing.taskId);
     const hasCancelledNode = existingNodes.some(
       (n) => n.runId === runId && n.type === 'error' && n.title === 'Run Cancelled'
@@ -5719,6 +5805,16 @@ rl.on('line', async (line) => {
       if (!stillRunning) {
         this.updateTask(task.id, { status: 'review' });
       }
+    }
+
+    const isDelegatedChild = this.runToDelegationBatch.has(cancelledRun.id);
+    this.onDelegationRunFinished(cancelledRun, 'cancelled', reason);
+    if (!isDelegatedChild) {
+      this.notifyParentOnWorkerFinished(existing.taskId, 'cancelled', reason);
+    }
+    this.tryWakeParentAfterWorkers(existing.taskId);
+    if (task?.parentTaskId) {
+      this.tryWakeParentAfterWorkers(task.parentTaskId);
     }
 
     return cancelledRun;
@@ -6895,6 +6991,7 @@ rl.on('line', async (line) => {
       task.sessionIds = nextSessionIds;
       task.updatedAt = new Date().toISOString();
       this.store.upsertTask(task);
+      disposeAcpSessionPool(`${taskId}:${agentId}:`);
       this.broadcast({ event: 'task.updated', payload: task });
     };
 
@@ -7727,7 +7824,13 @@ rl.on('line', async (line) => {
       };
     } else {
       const engineEnv: Record<string, string> = {};
-      if (engineCfg) {
+      const inspectedProfile = profile ? inspectQuotaProfileAuth(profile) : null;
+      const isOfficialOAuthProfile =
+        inspectedProfile !== null &&
+        (inspectedProfile.authKind === 'local_default' ||
+          inspectedProfile.authKind === 'oauth_isolated') &&
+        !inspectedProfile.hasEnvSecret;
+      if (engineCfg && !isOfficialOAuthProfile) {
         if (engineCfg.authMode === 'api_key' && engineCfg.apiKey) {
           if (run.agentId === 'claude') engineEnv.ANTHROPIC_API_KEY = engineCfg.apiKey;
           else if (run.agentId === 'codex') engineEnv.OPENAI_API_KEY = engineCfg.apiKey;
@@ -8281,7 +8384,9 @@ rl.on('line', async (line) => {
       );
       const hasPendingDelegationForTask =
         scheduledDelegationFollowUp ||
-        Array.from(this.delegationBatches.values()).some((b) => b.taskId === task.id);
+        Array.from(this.delegationBatches.values()).some(
+          (b) => b.taskId === task.id && b.pendingRunIds.size > 0
+        );
       const hasOtherActiveRunAfter = this.store
         .listRuns(task.id)
         .some((r) => r.id !== finalRun.id && r.status === 'running');
@@ -8297,6 +8402,7 @@ rl.on('line', async (line) => {
         this.tryWakeParentAfterWorkers(task.parentTaskId);
       }
     } catch (err) {
+      if (this.disposed) return;
       flushAllInFlight();
       if (this.store.getRun(run.id)?.status === 'cancelled') {
         this.onDelegationRunFinished(run, 'cancelled', 'Stopped by user.');
@@ -8351,7 +8457,9 @@ rl.on('line', async (line) => {
       );
       const hasPendingDelegationForTaskErr =
         scheduledDelegationFollowUpErr ||
-        Array.from(this.delegationBatches.values()).some((b) => b.taskId === task.id);
+        Array.from(this.delegationBatches.values()).some(
+          (b) => b.taskId === task.id && b.pendingRunIds.size > 0
+        );
       if (!isDelegatedChildRunErr && !hasOtherActiveRunErr && !hasPendingDelegationForTaskErr) {
         this.notifyParentOnWorkerFinished(task.id, aborted ? 'cancelled' : 'failed', message);
       }

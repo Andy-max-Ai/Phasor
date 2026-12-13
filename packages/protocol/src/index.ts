@@ -2271,12 +2271,31 @@ export const DelegationHubPresetSchema = z.enum([
 ]);
 export type DelegationHubPreset = z.infer<typeof DelegationHubPresetSchema>;
 
+export const ChatBubbleStyleSchema = z.enum([
+  'porcelain-pill',
+  'porcelain-card',
+  'editorial-strip',
+  'editorial-quote'
+]);
+export type ChatBubbleStyle = z.infer<typeof ChatBubbleStyleSchema>;
+
+export const ChatTurnNavStyleSchema = z.enum([
+  'dot-rail',
+  'tick-minimap',
+  'numbered-badges',
+  'mini-bubbles',
+  'off'
+]);
+export type ChatTurnNavStyle = z.infer<typeof ChatTurnNavStyleSchema>;
+
 export const GeneralSettingsSchema = z.object({
   surfaceTheme: z.enum(['porcelain', 'frost', 'slate']).default('porcelain'),
   uiDensity: z.enum(['comfortable', 'compact']).default('comfortable'),
   laserIntensity: z.enum(['standard', 'subtle', 'off']).default('standard'),
   traceIconPreset: TraceIconPresetSchema.default('porcelain-mono'),
   delegationHubPreset: DelegationHubPresetSchema.default('mobius-ribbon'),
+  chatBubbleStyle: ChatBubbleStyleSchema.default('porcelain-card'),
+  chatTurnNavStyle: ChatTurnNavStyleSchema.default('tick-minimap'),
   desktopNotifications: z.boolean().default(true),
   soundEffects: z.boolean().default(false),
   autoCheckAgentUpdates: z.boolean().default(true),

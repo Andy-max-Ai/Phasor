@@ -1100,6 +1100,23 @@ export const MESSAGES = {
         traceIconDesc: '自定义对话流中思考、命令、文件编辑、Skill、MCP 等中间步骤的图标与配色风格',
         delegationHubLabel: '主会话派发图标样式',
         delegationHubDesc: '自定义多智能体派发卡片左侧主会话节点图标，支持执行中 / 已完成 / 执行失败 / 限流中断四态联动',
+        chatBubbleStyleLabel: '用户消息气泡样式',
+        chatBubbleStyleDesc: '自定义对话流中用户提问气泡的视觉风格（气泡下方不再重复展示 Agent 与模型）',
+        chatBubbleStyles: {
+          'porcelain-pill': { name: '瓷感柔雾胶囊', desc: '柔和冷灰底、右下微收角' },
+          'porcelain-card': { name: '白瓷轻浮雕卡', desc: '纯白底 + 细瓷边 + 柔和阴影（默认）' },
+          'editorial-strip': { name: '左对齐编辑条', desc: '全宽左对齐 + 左侧光学蓝竖条' },
+          'editorial-quote': { name: '杂志无框标题', desc: '去气泡框、清透大字排版 + 轻底线' }
+        },
+        chatTurnNavLabel: '侧边会话快捷导航',
+        chatTurnNavDesc: '在长对话左侧展示快捷跳转轨道，悬浮预览任意轮次、点击平滑定位',
+        chatTurnNavStyles: {
+          'dot-rail': { name: '极简微点轨', desc: '隐形圆点 + 蓝胶囊当前态' },
+          'tick-minimap': { name: '刻度尺微缩轨', desc: '长短横线刻度 + 跳顶/跳底（默认）' },
+          'numbered-badges': { name: '序号微标列', desc: '1 2 3 圆形序号徽标，一眼看清轮次' },
+          'mini-bubbles': { name: '微缩气泡轨', desc: '迷你圆角短条 + Agent 色点' },
+          off: { name: '关闭导航', desc: '隐藏侧边快捷跳转轨道' }
+        },
         langLabel: '界面语言',
         notifyTitle: '通知与提示音',
         desktopNotifyLabel: '启用桌面系统通知（运行完成 / 等待审批）',
@@ -2432,6 +2449,23 @@ export const MESSAGES = {
         traceIconDesc: 'Choose the icon set and color style for thinking, command, file edit, skill, and MCP steps',
         delegationHubLabel: 'Main Session Hub Icon',
         delegationHubDesc: 'Choose the main session dispatch hub style with 4-state visuals (running, completed, failed, interrupted)',
+        chatBubbleStyleLabel: 'User Message Bubble Style',
+        chatBubbleStyleDesc: 'Customize how user prompts appear in chat (agent & model metadata hidden below bubbles)',
+        chatBubbleStyles: {
+          'porcelain-pill': { name: 'Porcelain Soft Pill', desc: 'Soft cool gray pill with tapered corner' },
+          'porcelain-card': { name: 'Porcelain Card', desc: 'Crisp white card with subtle shadow (default)' },
+          'editorial-strip': { name: 'Editorial Strip', desc: 'Full-width left-aligned strip with sky accent bar' },
+          'editorial-quote': { name: 'Editorial Quote', desc: 'Frameless magazine typography with bottom hairline' }
+        },
+        chatTurnNavLabel: 'Side Turn Navigator',
+        chatTurnNavDesc: 'Quick-jump rail on the left edge of chat; hover to preview any turn and click to jump',
+        chatTurnNavStyles: {
+          'dot-rail': { name: 'Minimal Dot Rail', desc: 'Subtle dots with active sky capsule' },
+          'tick-minimap': { name: 'Tick Minimap', desc: 'Length-scaled ticks with top/bottom jump (default)' },
+          'numbered-badges': { name: 'Numbered Badges', desc: 'Compact circular 1 2 3 turn badges' },
+          'mini-bubbles': { name: 'Mini Bubbles', desc: 'Miniature rounded bars with agent color dot' },
+          off: { name: 'Hidden', desc: 'Hide the side quick-jump navigator' }
+        },
         langLabel: 'Interface Language',
         notifyTitle: 'Notifications & Sound',
         desktopNotifyLabel: 'Desktop notifications (Run done / Approval required)',

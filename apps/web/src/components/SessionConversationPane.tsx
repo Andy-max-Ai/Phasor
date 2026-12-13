@@ -49,6 +49,7 @@ import { type OpenFileOptions, usePhasorStore } from '../store';
 import { AgentBrandIcon } from './AgentBrandIcon';
 import { AskUserQuestionCard } from './AskUserQuestionCard';
 import { UserMessageWithAttachments } from './AttachmentStrip';
+import { ChatTurnNavigator, type ChatTurnNavItem } from './ChatTurnNavigator';
 import { ComposerBox } from './ComposerBox';
 import { ContextMenu, type ContextMenuEntry, type ContextMenuState } from './ContextMenu';
 import {
@@ -1765,16 +1766,21 @@ function WorkerSpawnGroupCard({
 function EventCard({
   node,
   isStreaming,
+  turnIndex,
   onTrace,
   onOpenFile
 }: {
   node: EventNode;
   isStreaming: boolean;
+  turnIndex?: number;
   onTrace: (id: string) => void;
   onOpenFile: (filePath: string, options?: OpenFileOptions) => void;
 }) {
   const { t, locale } = useI18n();
   const agents = usePhasorStore((s) => s.agents);
+  const chatBubbleStyle = usePhasorStore(
+    (s) => s.settings.general.chatBubbleStyle ?? 'porcelain-card'
+  );
   const isCollapsible = node.type === 'thought' || node.type === 'tool_call' || node.type === 'tool_result';
   const [expanded, setExpanded] = useState(!isCollapsible);
   const [showDetails, setShowDetails] = useState(false);
@@ -1870,22 +1876,25 @@ function EventCard({
             </div>
           )}
           {parsedPrompt.conciseNote && (
-            <div className="max-w-[82%] rounded-[20px] rounded-br-[6px] border border-slate-200/90 bg-gradient-to-br from-[#F4F8FF] via-[#F8FAFD] to-white px-4 py-2.5 text-[13.5px] leading-[1.6] text-slate-800 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)]">
+            <div
+              className={
+                chatBubbleStyle === 'editorial-strip'
+                  ? 'w-full rounded-xl rounded-l-[4px] border border-slate-200/80 border-l-[3px] border-l-sky-500 bg-white/95 px-4 py-2.5 text-[13.5px] leading-[1.6] text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
+                  : chatBubbleStyle === 'editorial-quote'
+                    ? 'w-full border-b border-slate-200/80 pb-2.5 pt-1 text-[14.5px] font-medium leading-snug text-slate-900'
+                    : chatBubbleStyle === 'porcelain-pill'
+                      ? 'max-w-[82%] rounded-[18px] rounded-br-[5px] bg-[#EDF1F7] px-4 py-2.5 text-[13.5px] leading-[1.6] text-slate-800'
+                      : 'max-w-[82%] rounded-[16px] rounded-br-[5px] border border-slate-200/90 bg-white px-4 py-2.5 text-[13.5px] leading-[1.6] text-slate-800 shadow-[0_2px_8px_rgba(15,23,42,0.05)]'
+              }
+            >
               <UserMessageWithAttachments content={parsedPrompt.conciseNote} />
             </div>
           )}
-          <div className="flex items-center gap-2 pr-1 text-[10.5px] text-slate-400">
-            <span className="inline-flex items-center gap-1 text-slate-500">
-              <AgentBrandIcon agentId={node.agentId} size={11} />
-              <span>{agentDisplayName}</span>
+          {timeLabel && (
+            <span className="pr-1 font-mono text-[10px] text-slate-400 opacity-0 transition group-hover:opacity-100">
+              {timeLabel}
             </span>
-            {modelLabel && (
-              <span className="rounded-full bg-slate-100/90 px-1.5 py-0 font-mono text-[9.5px] text-slate-500">
-                {modelLabel}
-              </span>
-            )}
-            {timeLabel && <span className="font-mono text-[10px] text-slate-400">{timeLabel}</span>}
-          </div>
+          )}
         </div>
       );
     }
@@ -1974,44 +1983,75 @@ function EventCard({
       );
     }
 
+    const hoverActions = (
+      <div className="flex items-center gap-1 text-[10px] text-slate-400 opacity-0 transition group-hover:opacity-100">
+        {timeLabel && <span className="font-mono">{timeLabel}</span>}
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          title={t.chat.copyTip}
+          className="rounded p-0.5 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700"
+        >
+          {copied ? (
+            <Check className="h-3 w-3 text-emerald-600" />
+          ) : (
+            <Copy className="h-3 w-3" />
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => onTrace(node.id)}
+          title={t.chat.treeLink}
+          className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 font-medium text-slate-500 hover:bg-sky-50 hover:text-sky-600"
+        >
+          <GitFork className="h-3 w-3" />
+          <span>{t.chat.treeLink}</span>
+        </button>
+      </div>
+    );
+
+    if (chatBubbleStyle === 'editorial-strip') {
+      return (
+        <div className="phasor-animate-in group py-0.5">
+          <div className="rounded-xl rounded-l-[4px] border border-slate-200/80 border-l-[3px] border-l-sky-500 bg-white/95 px-4 py-2.5 text-[13.5px] leading-[1.6] text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <UserMessageWithAttachments content={node.content} />
+              </div>
+              <div className="shrink-0 pt-0.5">{hoverActions}</div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (chatBubbleStyle === 'editorial-quote') {
+      return (
+        <div className="phasor-animate-in group border-b border-slate-200/80 pt-1 pb-2.5">
+          <div className="mb-1 flex items-center justify-between gap-2 text-[10.5px]">
+            <span className="font-mono font-semibold tracking-wider text-sky-600 uppercase">
+              {turnIndex ? `Prompt #${turnIndex}` : 'Prompt'}
+            </span>
+            {hoverActions}
+          </div>
+          <div className="text-[14.5px] leading-snug font-medium text-slate-900">
+            <UserMessageWithAttachments content={node.content} />
+          </div>
+        </div>
+      );
+    }
+
+    const rightBubbleCls =
+      chatBubbleStyle === 'porcelain-pill'
+        ? 'max-w-[82%] rounded-[18px] rounded-br-[5px] bg-[#EDF1F7] px-4 py-2.5 text-[13.5px] leading-[1.6] text-slate-800'
+        : 'max-w-[82%] rounded-[16px] rounded-br-[5px] border border-slate-200/90 bg-white px-4 py-2.5 text-[13.5px] leading-[1.6] text-slate-800 shadow-[0_2px_8px_rgba(15,23,42,0.05)]';
+
     return (
       <div className="phasor-animate-in group flex flex-col items-end gap-1 py-0.5">
-        <div className="max-w-[82%] rounded-[20px] rounded-br-[6px] border border-slate-200/90 bg-gradient-to-br from-[#F4F8FF] via-[#F8FAFD] to-white px-4 py-2.5 text-[13.5px] leading-[1.6] text-slate-800 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)]">
-          <UserMessageWithAttachments content={node.content} />
-        </div>
-        <div className="flex items-center gap-2 pr-1 text-[10.5px] text-slate-400">
-          <span className="inline-flex items-center gap-1 text-slate-500">
-            <AgentBrandIcon agentId={node.agentId} size={11} />
-            <span>{agentDisplayName}</span>
-          </span>
-          {modelLabel && (
-            <span className="rounded-full bg-slate-100/90 px-1.5 py-0 font-mono text-[9.5px] text-slate-500">
-              {modelLabel}
-            </span>
-          )}
-          {timeLabel && <span className="font-mono text-[10px] text-slate-400">{timeLabel}</span>}
-          <div className="flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
-            <button
-              type="button"
-              onClick={() => void handleCopy()}
-              title={t.chat.copyTip}
-              className="rounded p-0.5 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700"
-            >
-              {copied ? (
-                <Check className="h-3 w-3 text-emerald-600" />
-              ) : (
-                <Copy className="h-3 w-3" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => onTrace(node.id)}
-              title={t.chat.treeLink}
-              className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-medium text-slate-500 hover:bg-sky-50 hover:text-sky-600"
-            >
-              <GitFork className="h-3 w-3" />
-              <span>{t.chat.treeLink}</span>
-            </button>
+        <div className="flex max-w-full items-end justify-end gap-2">
+          <div className="mb-1 shrink-0">{hoverActions}</div>
+          <div className={rightBubbleCls}>
+            <UserMessageWithAttachments content={node.content} />
           </div>
         </div>
       </div>
@@ -2765,6 +2805,11 @@ export function SessionConversationPane({
   const lastScrollHeightRef = useRef(0);
   const [showScrollDown, setShowScrollDown] = useState(false);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const [activeTurnFocusKey, setActiveTurnFocusKey] = useState<string | null>(null);
+  const turnNavItemsRef = useRef<ChatTurnNavItem[]>([]);
+  const chatTurnNavStyle = usePhasorStore(
+    (s) => s.settings.general.chatTurnNavStyle ?? 'tick-minimap'
+  );
 
   const lastContentLen = nodes.length > 0 ? nodes[nodes.length - 1].content.length : 0;
   const hasConversationBody = nodes.length > 0 || Boolean(activeRun);
@@ -2887,7 +2932,43 @@ export function SessionConversationPane({
     lastScrollHeightRef.current = el.scrollHeight;
     isNearBottomRef.current = near;
     setShowScrollDown(!near && nodes.length > 0);
+
+    // Sync active turn highlight for the side quick-jump navigator
+    const navItems = turnNavItemsRef.current;
+    if (variant !== 'canvas' && chatTurnNavStyle !== 'off' && navItems.length >= 2) {
+      const box = el.getBoundingClientRect();
+      const anchorY = box.top + box.height * 0.35;
+      let closestKey = navItems[0].focusKey;
+      let bestDist = Infinity;
+      for (const turn of navItems) {
+        const nodeEl = el.querySelector<HTMLElement>(`[data-focus-key="${turn.focusKey}"]`);
+        if (!nodeEl) continue;
+        const r = nodeEl.getBoundingClientRect();
+        const dist = Math.abs(r.top - anchorY);
+        if (dist < bestDist) {
+          bestDist = dist;
+          closestKey = turn.focusKey;
+        }
+      }
+      setActiveTurnFocusKey((prev) => (prev === closestKey ? prev : closestKey));
+    }
   };
+
+  const jumpToTurn = useCallback((focusKey: string) => {
+    const container = scrollRef.current;
+    if (!container) return;
+    const targetEl = container.querySelector<HTMLElement>(`[data-focus-key="${focusKey}"]`);
+    if (!targetEl) return;
+    const containerRect = container.getBoundingClientRect();
+    const targetRect = targetEl.getBoundingClientRect();
+    const targetTop = targetRect.top - containerRect.top + container.scrollTop - 24;
+    isNearBottomRef.current = false;
+    isProgrammaticScrollRef.current = false;
+    container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+    setActiveTurnFocusKey(focusKey);
+    setFocusedKey(focusKey);
+    window.setTimeout(() => setFocusedKey((cur) => (cur === focusKey ? null : cur)), 1800);
+  }, []);
 
   const scrollToBottom = () => {
     isNearBottomRef.current = true;
@@ -2954,6 +3035,53 @@ export function SessionConversationPane({
   );
   const runsById = new Map(runs.map((r) => [r.id, r]));
   const displayItems = buildChatDisplayItems(nodes, runsById, activeRun);
+  const { turnNavItems, turnIndexByNodeId } = (() => {
+    const items: ChatTurnNavItem[] = [];
+    const idxMap = new Map<string, number>();
+    for (let i = 0; i < displayItems.length; i += 1) {
+      const item = displayItems[i];
+      if (item.kind !== 'single' || item.node.type !== 'prompt') continue;
+      const parsed = parseHandoverOrContextPrompt(item.node);
+      if (parsed.isSynthesisWake) continue;
+      const rawPrompt = (parsed.isContextSync ? parsed.conciseNote : item.node.content).trim();
+      if (!rawPrompt) continue;
+      const cleanPrompt = rawPrompt
+        .replace(/\[Attached\s+(?:image|file):[^\]]+\]/gi, '[附件]')
+        .replace(/\s+/g, ' ')
+        .trim();
+      let replyPreview = '';
+      let replyAgentId: string | undefined = item.node.agentId;
+      for (let j = i + 1; j < displayItems.length; j += 1) {
+        const next = displayItems[j];
+        if (next.kind === 'single' && next.node.type === 'prompt') break;
+        if (next.kind === 'assistant_turn') {
+          replyAgentId = next.agentId;
+          const msg = next.nodes.find((n) => n.type === 'message' && n.content.trim());
+          if (msg) {
+            replyPreview = msg.content
+              .replace(/```[\s\S]*?```/g, '[代码块]')
+              .replace(/[#>*_`]/g, '')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 140);
+            break;
+          }
+        }
+      }
+      const turnIdx = items.length + 1;
+      idxMap.set(item.node.id, turnIdx);
+      items.push({
+        index: turnIdx,
+        focusKey: item.node.id,
+        prompt: cleanPrompt.slice(0, 120),
+        replyPreview,
+        agentId: replyAgentId,
+        timeLabel: formatShortTime(item.node.createdAt)
+      });
+    }
+    return { turnNavItems: items, turnIndexByNodeId: idxMap };
+  })();
+  turnNavItemsRef.current = turnNavItems;
   const selectedDelegationMatch = selectedDelegationRunId
     ? (() => {
         for (const item of displayItems) {
@@ -3062,6 +3190,15 @@ export function SessionConversationPane({
 
       {/* Scrollable Conversation Viewport */}
       <div className="relative flex min-h-0 flex-1 flex-col">
+        {!isCanvas && (
+          <ChatTurnNavigator
+            items={turnNavItems}
+            activeFocusKey={activeTurnFocusKey}
+            style={chatTurnNavStyle}
+            onJump={jumpToTurn}
+            isZh={isZh}
+          />
+        )}
         <div
           ref={scrollRef}
           onScroll={handleScroll}
@@ -3071,7 +3208,11 @@ export function SessionConversationPane({
             }
           }}
           className={`nowheel nodrag flex-1 overflow-y-auto ${
-            isCanvas ? 'space-y-3 px-4 py-3.5' : 'space-y-3 px-6 py-5'
+            isCanvas
+              ? 'space-y-3 px-4 py-3.5'
+              : chatTurnNavStyle !== 'off' && turnNavItems.length >= 2
+                ? 'space-y-3 py-5 pr-6 pl-6 sm:pl-14'
+                : 'space-y-3 px-6 py-5'
           }`}
         >
           {nodes.length === 0 && !activeRun ? (
@@ -3275,6 +3416,7 @@ export function SessionConversationPane({
                     <EventCard
                       node={item.node}
                       isStreaming={Boolean(streamingNodeIds[item.node.id])}
+                      turnIndex={turnIndexByNodeId.get(item.node.id)}
                       onTrace={handleTrace}
                       onOpenFile={(filePath, opts) => void openFileInInspector(task.id, filePath, opts)}
                     />

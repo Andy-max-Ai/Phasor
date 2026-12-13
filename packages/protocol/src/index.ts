@@ -2267,7 +2267,11 @@ export const DelegationHubPresetSchema = z.enum([
   'mobius-ribbon',
   'optical-ribbon',
   'holo-crest',
-  'portal-gate'
+  'ribbon-halo',
+  'prism-crystal',
+  'quantum-gyro',
+  'aurora-lotus',
+  'neural-constellation'
 ]);
 export type DelegationHubPreset = z.infer<typeof DelegationHubPresetSchema>;
 
@@ -2293,7 +2297,12 @@ export const GeneralSettingsSchema = z.object({
   uiDensity: z.enum(['comfortable', 'compact']).default('comfortable'),
   laserIntensity: z.enum(['standard', 'subtle', 'off']).default('standard'),
   traceIconPreset: TraceIconPresetSchema.default('porcelain-mono'),
-  delegationHubPreset: DelegationHubPresetSchema.default('mobius-ribbon'),
+  delegationHubPreset: z
+    .preprocess(
+      (v) => (v === 'portal-gate' ? 'mobius-ribbon' : v),
+      DelegationHubPresetSchema
+    )
+    .default('mobius-ribbon'),
   chatBubbleStyle: ChatBubbleStyleSchema.default('porcelain-card'),
   chatTurnNavStyle: ChatTurnNavStyleSchema.default('tick-minimap'),
   desktopNotifications: z.boolean().default(true),

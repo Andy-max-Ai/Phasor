@@ -36,17 +36,34 @@
   html[data-laser="off"] .phasor-orb-pulse,
   html[data-laser="off"] .phasor-orb-orbit,
   html[data-laser="off"] .phasor-hub-spin-fast,
+  html[data-laser="off"] .phasor-hub-spin-med,
+  html[data-laser="off"] .phasor-hub-spin-cruise,
   html[data-laser="off"] .phasor-hub-spin-slow,
+  html[data-laser="off"] .phasor-hub-spin-ccw-med,
+  html[data-laser="off"] .phasor-hub-spin-ccw-cruise,
+  html[data-laser="off"] .phasor-hub-spin-step,
   html[data-laser="off"] .phasor-hub-float,
   html[data-laser="off"] .phasor-hub-float-slow,
   html[data-laser="off"] .phasor-hub-flow,
+  html[data-laser="off"] .phasor-hub-flow-cruise,
   html[data-laser="off"] .phasor-hub-pulse,
+  html[data-laser="off"] .phasor-hub-pulse-gentle,
   html[data-laser="off"] .phasor-hub-twinkle,
   html[data-laser="off"] .phasor-hub-twinkle-2,
+  html[data-laser="off"] .phasor-hub-twinkle-soft,
+  html[data-laser="off"] .phasor-hub-twinkle-soft-2,
+  html[data-laser="off"] .phasor-hub-twinkle-soft-3,
   html[data-laser="off"] .phasor-hub-ripple,
+  html[data-laser="off"] .phasor-hub-ripple-soft,
+  html[data-laser="off"] .phasor-hub-ripple-err,
   html[data-laser="off"] .phasor-hub-vortex,
   html[data-laser="off"] .phasor-hub-jitter,
+  html[data-laser="off"] .phasor-hub-glitch,
+  html[data-laser="off"] .phasor-hub-spark,
   html[data-laser="off"] .phasor-hub-err-pulse,
+  html[data-laser="off"] .phasor-hub-badge-beat,
+  html[data-laser="off"] .phasor-hub-warn-sway,
+  html[data-laser="off"] .phasor-hub-warn-dash,
   html[data-laser="off"] .phasor-delegation-wire-pulse,
   html[data-laser="off"] .phasor-fiber-comet,
   html[data-laser="off"] .phasor-fiber-relay-beam,
@@ -942,12 +959,95 @@
   50% { transform: scale(1.13); opacity: 0.92; }
 }
 
+@keyframes phasor-hub-spin-ccw {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes phasor-hub-spin-step {
+  0%, 15% { transform: rotate(0deg); }
+  25%, 40% { transform: rotate(90deg); }
+  50%, 65% { transform: rotate(180deg); }
+  75%, 90% { transform: rotate(270deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes phasor-hub-float-serene {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-1.5px); }
+}
+
+@keyframes phasor-hub-pulse-gentle {
+  0%, 100% { transform: scale(0.96); opacity: 0.44; }
+  50% { transform: scale(1.05); opacity: 0.82; }
+}
+
+@keyframes phasor-hub-twinkle-soft {
+  0%, 100% { transform: scale(0.88); opacity: 0.56; }
+  50% { transform: scale(1.14); opacity: 1; }
+}
+
+@keyframes phasor-hub-ripple-soft {
+  0% { transform: scale(0.86); opacity: 0.52; }
+  100% { transform: scale(1.24); opacity: 0; }
+}
+
+@keyframes phasor-hub-glitch {
+  0%, 72%, 100% { transform: translate(0, 0) skewX(0deg); }
+  75% { transform: translate(-1.8px, 0.4px) skewX(-3deg); }
+  78% { transform: translate(1.8px, -0.6px) skewX(2.5deg); }
+  81% { transform: translate(-0.8px, 0.2px) skewX(-1deg); }
+  84% { transform: translate(0, 0) skewX(0deg); }
+}
+
+@keyframes phasor-hub-spark {
+  0%, 58%, 100% { opacity: 0.42; transform: scale(0.96); }
+  64% { opacity: 1; transform: scale(1.12); }
+  70% { opacity: 0.35; transform: scale(0.98); }
+  76% { opacity: 1; transform: scale(1.08); }
+}
+
+@keyframes phasor-hub-badge-beat {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.1); }
+}
+
+@keyframes phasor-hub-warn-sway {
+  0%, 100% { transform: rotate(-3.5deg); }
+  50% { transform: rotate(3.5deg); }
+}
+
+@keyframes phasor-hub-warn-dash {
+  from { stroke-dashoffset: 66; }
+  to { stroke-dashoffset: 0; }
+}
+
 .phasor-hub-spin-fast {
   animation: phasor-orb-spin 5.5s linear infinite;
 }
 
+.phasor-hub-spin-med {
+  animation: phasor-orb-spin 9s linear infinite;
+}
+
+.phasor-hub-spin-cruise {
+  animation: phasor-orb-spin 11s linear infinite;
+}
+
 .phasor-hub-spin-slow {
   animation: phasor-orb-spin 22s linear infinite;
+}
+
+.phasor-hub-spin-ccw-med {
+  animation: phasor-hub-spin-ccw 8.5s linear infinite;
+}
+
+.phasor-hub-spin-ccw-cruise {
+  animation: phasor-hub-spin-ccw 14s linear infinite;
+}
+
+.phasor-hub-spin-step {
+  animation: phasor-hub-spin-step 3.8s ease-in-out infinite;
 }
 
 .phasor-hub-float {
@@ -955,15 +1055,23 @@
 }
 
 .phasor-hub-float-slow {
-  animation: phasor-hub-float 4.5s ease-in-out infinite;
+  animation: phasor-hub-float-serene 4.2s ease-in-out infinite;
 }
 
 .phasor-hub-flow {
   animation: phasor-hub-flow 1.4s linear infinite;
 }
 
+.phasor-hub-flow-cruise {
+  animation: phasor-hub-flow 2.9s linear infinite;
+}
+
 .phasor-hub-pulse {
   animation: phasor-hub-pulse 1.8s ease-in-out infinite;
+}
+
+.phasor-hub-pulse-gentle {
+  animation: phasor-hub-pulse-gentle 3.8s ease-in-out infinite;
 }
 
 .phasor-hub-twinkle {
@@ -974,8 +1082,28 @@
   animation: phasor-hub-twinkle 1.8s ease-in-out 0.5s infinite;
 }
 
+.phasor-hub-twinkle-soft {
+  animation: phasor-hub-twinkle-soft 3.2s ease-in-out infinite;
+}
+
+.phasor-hub-twinkle-soft-2 {
+  animation: phasor-hub-twinkle-soft 3.8s ease-in-out 1.1s infinite;
+}
+
+.phasor-hub-twinkle-soft-3 {
+  animation: phasor-hub-twinkle-soft 4.2s ease-in-out 2s infinite;
+}
+
 .phasor-hub-ripple {
   animation: phasor-hub-ripple 1.8s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+
+.phasor-hub-ripple-soft {
+  animation: phasor-hub-ripple-soft 2.8s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+
+.phasor-hub-ripple-err {
+  animation: phasor-hub-ripple 2.1s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
 }
 
 .phasor-hub-vortex {
@@ -986,8 +1114,28 @@
   animation: phasor-hub-jitter 2.4s ease-in-out infinite;
 }
 
+.phasor-hub-glitch {
+  animation: phasor-hub-glitch 2.2s ease-in-out infinite;
+}
+
+.phasor-hub-spark {
+  animation: phasor-hub-spark 1.7s ease-in-out infinite;
+}
+
 .phasor-hub-err-pulse {
   animation: phasor-hub-err-pulse 1.5s ease-in-out infinite;
+}
+
+.phasor-hub-badge-beat {
+  animation: phasor-hub-badge-beat 2.2s ease-in-out infinite;
+}
+
+.phasor-hub-warn-sway {
+  animation: phasor-hub-warn-sway 2.8s ease-in-out infinite;
+}
+
+.phasor-hub-warn-dash {
+  animation: phasor-hub-warn-dash 3.2s linear infinite;
 }
 
 /* Clean porcelain active aura + subtle inner top laser hairline for running delegated cards */

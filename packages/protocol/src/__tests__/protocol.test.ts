@@ -23,8 +23,17 @@ describe('@phasor/protocol', () => {
       'mobius-ribbon',
       'optical-ribbon',
       'holo-crest',
-      'portal-gate'
+      'ribbon-halo',
+      'prism-crystal',
+      'quantum-gyro',
+      'aurora-lotus',
+      'neural-constellation'
     ]);
+    const legacyParsed = PhasorSettingsSchema.parse({
+      ...DEFAULT_SETTINGS,
+      general: { ...DEFAULT_SETTINGS.general, delegationHubPreset: 'portal-gate' }
+    });
+    expect(legacyParsed.general.delegationHubPreset).toBe('mobius-ribbon');
   });
 
   it('returns an isolated clone from createDefaultSettings()', () => {

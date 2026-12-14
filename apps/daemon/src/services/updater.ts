@@ -9,7 +9,7 @@ export interface UpdateCheckResult {
   error: string | null;
 }
 
-export const PHASOR_CURRENT_VERSION = '0.2.0';
+export const PHASOR_CURRENT_VERSION = '0.2.1';
 const RELEASES_API_URL = 'https://api.github.com/repos/emo-xiaoyu/Phasor/releases/latest';
 const RELEASES_PAGE_URL = 'https://github.com/emo-xiaoyu/Phasor/releases';
 

@@ -3255,7 +3255,7 @@ export function SessionConversationPane({
           ref={scrollRef}
           onScroll={handleScroll}
           onWheel={(e) => {
-            if (e.deltaY < 0) {
+            if (!e.ctrlKey && !e.metaKey && e.deltaY < 0) {
               isProgrammaticScrollRef.current = false;
             }
           }}

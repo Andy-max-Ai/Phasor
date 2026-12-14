@@ -23,8 +23,60 @@ export function setCustomCommandPaths(paths: Partial<Record<string, string | nul
   customCommandPaths = { ...paths };
 }
 
+let cachedPosixShellPathDirs: string[] | null = null;
+
 export function clearResolvedBinaryCache(): void {
   resolvedBinaryCache.clear();
+  cachedPosixShellPathDirs = null;
+}
+
+function getPosixLoginShellPathDirs(): string[] {
+  if (process.platform === 'win32') return [];
+  if (cachedPosixShellPathDirs !== null) return cachedPosixShellPathDirs;
+
+  const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash');
+  const markerStart = '__PHASOR_PATH_START__';
+  const markerEnd = '__PHASOR_PATH_END__';
+  const cmd = `printf "${markerStart}%s${markerEnd}" "$PATH"`;
+
+  for (const flags of [['-ilc', cmd], ['-lc', cmd]]) {
+    try {
+      const out = execFileSync(shell, flags, {
+        encoding: 'utf8',
+        timeout: 2500,
+        stdio: ['ignore', 'pipe', 'ignore']
+      });
+      const startIdx = out.indexOf(markerStart);
+      const endIdx = out.indexOf(markerEnd, startIdx + markerStart.length);
+      if (startIdx >= 0 && endIdx > startIdx) {
+        const rawPath = out.slice(startIdx + markerStart.length, endIdx);
+        cachedPosixShellPathDirs = rawPath
+          .split(path.delimiter)
+          .map((p) => p.trim())
+          .filter(Boolean);
+        return cachedPosixShellPathDirs;
+      }
+    } catch {
+      // Try next shell flag variant or fall back to static scan
+    }
+  }
+
+  cachedPosixShellPathDirs = [];
+  return cachedPosixShellPathDirs;
+}
+
+function discoverNvmNodeBinDirs(home: string): string[] {
+  const nvmVersionsDir = path.join(home, '.nvm', 'versions', 'node');
+  try {
+    if (!fs.existsSync(nvmVersionsDir)) return [];
+    return fs
+      .readdirSync(nvmVersionsDir)
+      .filter((name) => /^v?\d+\.\d+\.\d+/.test(name))
+      .sort((a, b) => compareSemver(parseSemverTuple(b), parseSemverTuple(a)))
+      .map((ver) => path.join(nvmVersionsDir, ver, 'bin'));
+  } catch {
+    return [];
+  }
 }
 
 export function getExtraCliBinDirs(): string[] {
@@ -34,21 +86,43 @@ export function getExtraCliBinDirs(): string[] {
       ? [
           process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'agy', 'bin') : '',
           process.env.APPDATA ? path.join(process.env.APPDATA, 'npm') : '',
+          process.env.NPM_CONFIG_PREFIX || '',
+          process.env.PNPM_HOME || '',
+          process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'pnpm') : '',
+          process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Yarn', 'bin') : '',
           path.join(home, '.bun', 'bin'),
+          path.join(home, '.volta', 'bin'),
+          path.join(home, 'scoop', 'shims'),
+          path.join(home, '.cargo', 'bin'),
           path.join(home, '.codebuddy', 'bin'),
           path.join(home, '.local', 'bin'),
-          path.join(home, '.phasor', 'bin'),
-          process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'pnpm') : ''
+          path.join(home, '.phasor', 'bin')
         ]
       : [
+          ...getPosixLoginShellPathDirs(),
+          path.join(home, 'Library', 'pnpm'),
+          path.join(home, 'Library', 'Application Support', 'fnm', 'aliases', 'default', 'bin'),
+          path.join(home, '.local', 'share', 'fnm', 'aliases', 'default', 'bin'),
+          path.join(home, '.nvm', 'current', 'bin'),
+          ...discoverNvmNodeBinDirs(home),
+          path.join(home, '.local', 'share', 'mise', 'shims'),
+          path.join(home, '.asdf', 'shims'),
           path.join(home, '.local', 'bin'),
           path.join(home, '.bun', 'bin'),
+          path.join(home, '.volta', 'bin'),
+          path.join(home, '.cargo', 'bin'),
+          path.join(home, '.npm-global', 'bin'),
+          path.join(home, '.yarn', 'bin'),
+          process.env.PNPM_HOME || '',
+          process.env.NPM_CONFIG_PREFIX ? path.join(process.env.NPM_CONFIG_PREFIX, 'bin') : '',
           path.join(home, '.antigravity', 'bin'),
           path.join(home, '.opencode', 'bin'),
           path.join(home, '.codebuddy', 'bin'),
           path.join(home, '.phasor', 'bin'),
           '/opt/homebrew/bin',
-          '/usr/local/bin'
+          '/opt/homebrew/sbin',
+          '/usr/local/bin',
+          '/usr/local/sbin'
         ];
   const seen = new Set<string>();
   const existing: string[] = [];
@@ -168,6 +242,7 @@ function probeCandidateVersion(target: ResolvedBinaryTarget): [number, number, n
     const out = execFileSync(target.command, [...target.prefixArgs, '--version'], {
       encoding: 'utf8',
       timeout: 2000,
+      env: buildSubprocessEnv(),
       shell: target.shell,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe']
@@ -199,6 +274,7 @@ function resolveBestBinary(command: string): ResolvedBinaryTarget | null {
   try {
     const out = execFileSync(finder, finderArgs, {
       encoding: 'utf8',
+      env: buildSubprocessEnv(),
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'ignore']
     });

@@ -1376,6 +1376,46 @@ function runStreamingShellCommand(params: {
   });
 }
 
+export interface NpmInstallConfig {
+  command: string;
+  args: string[];
+  envOverrides: Record<string, string>;
+}
+
+const NPM_MIRROR_NO_PROXY_HOSTS =
+  'registry.npmmirror.com,cdn.npmmirror.com,npmmirror.com,.npmmirror.com';
+
+export function buildNpmInstallConfig(
+  npmPackage: string,
+  useMirror: boolean,
+  supportsMirrorInstall: boolean,
+  platform: NodeJS.Platform = process.platform
+): NpmInstallConfig {
+  const command = platform === 'win32' ? 'npm.cmd' : 'npm';
+  const args = [
+    'install',
+    '-g',
+    `${npmPackage}@latest`,
+    '--no-audit',
+    '--no-fund',
+    '--prefer-offline',
+    '--fetch-retries=2',
+    '--fetch-retry-mintimeout=1000',
+    '--fetch-retry-maxtimeout=5000'
+  ];
+  const envOverrides: Record<string, string> = {
+    npm_config_audit: 'false',
+    npm_config_fund: 'false',
+    npm_config_update_notifier: 'false',
+    npm_config_progress: 'false'
+  };
+  if (useMirror && supportsMirrorInstall) {
+    args.push(`--registry=${NPM_MIRROR_REGISTRY}`);
+    envOverrides.NO_PROXY = NPM_MIRROR_NO_PROXY_HOSTS;
+  }
+  return { command, args, envOverrides };
+}
+
 export async function runAgentInstall(params: {
   agentId: AgentId;
   useMirror: boolean;
@@ -1448,17 +1488,14 @@ export async function runAgentInstall(params: {
     throw new Error(`No installer configured for ${agentId}`);
   }
 
-  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  const args = ['install', '-g', `${meta.npmPackage}@latest`];
-  if (useMirror && meta.supportsMirrorInstall) {
-    args.push(`--registry=${NPM_MIRROR_REGISTRY}`);
-  }
-  onLog(`> ${npmCmd} ${args.join(' ')}`);
+  const npmConfig = buildNpmInstallConfig(meta.npmPackage, useMirror, meta.supportsMirrorInstall);
+  onLog(`> ${npmConfig.command} ${npmConfig.args.join(' ')}`);
 
   const code = await runStreamingShellCommand({
-    command: npmCmd,
-    args,
+    command: npmConfig.command,
+    args: npmConfig.args,
     shell: process.platform === 'win32',
+    envOverrides: npmConfig.envOverrides,
     signal,
     onLog
   });
@@ -2590,7 +2627,7 @@ export async function checkAgentLatestVersion(
   let latestVersion: string | null = null;
 
   if (agentId === 'dsh') {
-    latestVersion = '0.1.0';
+    latestVersion = DSH_RUNNER_VERSION;
   } else if (agentId === 'antigravity') {
     const plat =
       process.platform === 'win32'

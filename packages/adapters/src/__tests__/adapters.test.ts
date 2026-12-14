@@ -12,7 +12,8 @@ import {
   listAdapters
 } from '../index.js';
 import { normalizeAcpToolKind } from '../acp-registry.js';
-import { isRateLimitText, unwrapWindowsCandidate } from '../process-helper.js';
+import { buildNpmInstallConfig } from '../lifecycle.js';
+import { buildSubprocessEnv, isRateLimitText, unwrapWindowsCandidate } from '../process-helper.js';
 import { disposeAcpSessionPool, runAcpSession } from '../transports/acp.js';
 
 describe('@phasor/adapters', () => {
@@ -167,5 +168,25 @@ rl.on('line', (line) => {
     expect(normalizeAcpToolKind(null, 'todo_write')).toBe('think');
     expect(normalizeAcpToolKind(null, 'show_diff')).toBe('other');
     expect(normalizeAcpToolKind(null, 'bash')).toBe('execute');
+  });
+
+  it('builds optimized npm install config with fast flags and npmmirror NO_PROXY bypass', () => {
+    const mirrorCfg = buildNpmInstallConfig('@anthropic-ai/claude-code', true, true, 'win32');
+    expect(mirrorCfg.command).toBe('npm.cmd');
+    expect(mirrorCfg.args).toContain('--no-audit');
+    expect(mirrorCfg.args).toContain('--no-fund');
+    expect(mirrorCfg.args).toContain('--prefer-offline');
+    expect(mirrorCfg.args).toContain('--registry=https://registry.npmmirror.com');
+    expect(mirrorCfg.envOverrides.npm_config_update_notifier).toBe('false');
+    expect(mirrorCfg.envOverrides.NO_PROXY).toContain('registry.npmmirror.com');
+
+    const env = buildSubprocessEnv(mirrorCfg.envOverrides);
+    expect(env.NO_PROXY).toContain('registry.npmmirror.com');
+    expect(env.NO_PROXY).toContain('127.0.0.1');
+
+    const officialCfg = buildNpmInstallConfig('@openai/codex', false, true, 'linux');
+    expect(officialCfg.command).toBe('npm');
+    expect(officialCfg.args).not.toContain('--registry=https://registry.npmmirror.com');
+    expect(officialCfg.envOverrides.NO_PROXY).toBeUndefined();
   });
 });

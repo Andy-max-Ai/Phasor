@@ -1,6 +1,8 @@
 <div align="center">
 
-<img src="./apps/desktop/assets/icon.png" alt="Phasor Logo" width="92" height="92" />
+<img src="./docs/assets/phasor-hero-banner.jpg" alt="Phasor — Local-First Multi-Agent Orchestration Workbench" width="100%" />
+
+<br />
 
 # Phasor
 
@@ -19,7 +21,7 @@
 
 <p>
   <a href="#-多平台安装包下载">多平台下载</a> ·
-  <a href="#-实机操作演示">实机演示</a> ·
+  <a href="#-实机操作演示antigravity-主控内联委派实录">实机演示</a> ·
   <a href="#-核心特色与实机截图">核心截图</a> ·
   <a href="#-已接入的-agent-引擎矩阵">支持引擎</a> ·
   <a href="#-内置-mcp-与-skills-能力底座">MCP &amp; Skills</a> ·
@@ -45,16 +47,16 @@
 
 ---
 
-## 🎬 实机操作演示
+## 🎬 实机操作演示（Antigravity 主控内联委派实录）
 
-> 完整流程实录：聊天内联交互预览（`html-preview`） → 文件面板实时翡翠绿高亮搜索 → 多 Agent 会话委派 → 任务看板 2.0 → 空间画布多引擎并排协作 → 设置中心与费用统计仪表盘。
+> 真实多引擎全链路实录（纯净聊天视角）：由 **Antigravity (`agy`)** 作为主会话智能体自主发起 **先并后串阶段汇聚（菱形 DAG）** 内联委派 → 阶段 1 并行派发 **OMP** 与 **CodeBuddy** → 光学汇聚光轨实时流向阶段 2 **Claude Code** 提炼核心亮点 → 全部完成后自动唤醒 **Antigravity (`agy`)** 流式汇总结论，并支持点击卡片随时展开详情抽屉核查与追问。
 
 <div align="center">
 
-<img src="./docs/assets/phasor-walkthrough.gif" alt="Phasor 实机操作完整演示动图" width="100%" />
+<img src="./docs/assets/phasor-walkthrough.gif" alt="Phasor Antigravity 主会话实时内联委派实录动图" width="100%" />
 
 <p>
-  <a href="./docs/assets/phasor-walkthrough.mp4"><strong>▶ 点击查看 1280p 高清完整演示视频（MP4）</strong></a>
+  <a href="./docs/assets/phasor-walkthrough.mp4"><strong>▶ 点击查看 1280p 高清内联委派实录视频（MP4）</strong></a>
 </p>
 
 </div>
@@ -63,30 +65,32 @@
 
 ## ✨ 核心特色与实机截图
 
-### 1. 全引擎聊天内联交互预览 + 文件实时绿色高亮搜索
+### 1. 多 Agent 编排 2.0：并行 · 串行 · 阶段汇聚 DAG · 迭代对抗闭环
 
-无论底层使用 **Antigravity、Claude Code、Codex CLI、CodeBuddy、OpenCode、Pi、DeepSeek Harness** 还是自定义 ACP Agent，都能在对话流中**原生渲染可交互的 `html-preview` / `html` / `mermaid` / `svg` 卡片**；右侧五合一工作台联动工作区文件，支持 **Markdown 预览与源码/Diff 实时翡翠绿搜索高亮**、行号跳转及一键唤起 VS Code / Cursor / 资源管理器。
+- **四种编排原语全面贯通**：支持 **并行（`parallel`）**、**串行流水线（`sequential`）**、**先并后串阶段汇聚菱形 DAG（`dag`）** 以及 **有限轮次迭代审查 / 交叉辩论闭环（`loop`）**；支持手动 `@claude @codex @omp` 与主控智能体调用 `phasor_delegate_agents` 自主调度。
+- **显式优先与调度可解释**：用户明确指定的调度拓扑永远优先，卡片顶部自动呈现 `按指令调度` / `自主调度` 理由徽标；左侧主会话节点以光学光纤与汇聚曲线精准连接每一阶段卡片，全部完成后自动唤醒总控智能体汇总。
+- **协作子主题隔离（`+ 新建子主题`）**：可为并行改代码任务一键派生共享父目录或独立 Git Worktree（`phasor/sub-*` 分支），零冲突并发交付并安全合并回主分支。
 
 <div align="center">
-  <img src="./docs/assets/screenshot-workbench-preview.png" alt="聊天内联交互预览与文件实时绿色搜索高亮" width="100%" />
+  <img src="./docs/assets/screenshot-delegation-drawer.png" alt="Antigravity 主控先并后串阶段汇聚 DAG 内联委派实景" width="100%" />
 </div>
 
 ---
 
-### 2. 多 Agent 编排：会话内联光球委派 + 协作子主题隔离
+### 2. 全引擎聊天内联交互预览、办公文档渲染 & 无损回退
 
-- **会话内联委派（光球卡片 + 右侧详情抽屉）**：支持手动 `@claude @codex @codebuddy`（并行/流水线）与主控 Agent 通过 `phasor_delegate_agents` 自主调度，主会话光球通过光学连线派发任务，被委派引擎自动以全自动模式沿用上次模型执行，点击卡片可展开右侧抽屉查看全量思考与工具流并**直接追问微调**，全部完成后自动唤醒总控汇总。
-- **协作子主题（`+ 新建子主题` / 分屏 / 独立 Git Worktree）**：自动分配 `phasor/sub-*` 隔离分支，多 Agent 并发改代码零冲突，完成后一键安全合并回主分支。
+- **对话流原生渲染富交互内容**：无论底层使用 **Antigravity、Claude Code、Codex CLI、CodeBuddy、OMP、OpenCode、Pi、DeepSeek Harness** 还是自定义 ACP Agent，均可在聊天流中**直接运行可交互的 `html-preview` / `html` / `jsx` / `mermaid` / `svg` / Three.js 3D 卡片**，以及 **Excel / Word / PowerPoint / PDF** 文档卡片与本地音视频。
+- **长对话高效操控**：内置左侧悬浮**对话楼层导航**（支持上/下轮快速定位）、**一键撤回至输入框无损回退**（完整保留原文字与图片附件，并截断该轮之后的历史与过程树）、以及自定义用户消息气泡风格。
 
 <div align="center">
-  <img src="./docs/assets/screenshot-delegation-drawer.png" alt="会话内联光球委派与主控自动汇总" width="100%" />
+  <img src="./docs/assets/screenshot-workbench-preview.png" alt="全引擎聊天内联交互预览与对话楼层导航" width="100%" />
 </div>
 
 ---
 
 ### 3. 空间画布：多引擎并行窗口全景同屏协作
 
-基于 `@xyflow/react` 的二维无限画布，可将 **Claude Code、OpenCode、Codex CLI、Pi CLI、Antigravity** 等多个并发任务窗口自由并排展开、同屏观察实时流式输出与内联预览卡片，并配备小地图导航、预设排版与一键广播控制。
+基于 `@xyflow/react` 的二维无限画布，可将 **Antigravity、Claude Code、Codex CLI、OMP、OpenCode、Pi CLI** 等多个并发任务窗口自由并排展开、同屏观察实时流式输出与内联预览卡片，并配备小地图导航、预设排版、框选编组与一键广播控制。
 
 <div align="center">
   <img src="./docs/assets/screenshot-canvas-view.png" alt="空间画布多引擎并排同屏协作" width="100%" />
@@ -94,26 +98,34 @@
 
 ---
 
-### 4. 任务看板 2.0 & 激光过程树 2.0 溯源
+### 4. 任务看板 2.0 & 安全归档恢复闭环
 
 - **任务看板 2.0**：`待开始 / 执行中 / 待验收 / 已完成` 四列全息视图，支持拖入列自动开跑或自动代码预审、异常与待审批显性置顶、按项目/Agent 泳道切换、心跳巡检与 DAG 工作流编排。
-- **激光过程树 2.0**：基于 JSONL 事件树（`id → parentId`）完整记录每一步思考、工具调用、子代理轨迹与 Token 消耗，支持脉冲流、2D 拓扑图与分支对比，并支持任意节点分叉（Fork）。
+- **安全删除归档与恢复**：删除任务时弹出清晰二选一确认框，支持「归档（保留记录随时恢复）」与「永久删除」，左侧边栏底部提供独立**已归档**视图与一键恢复入口；底层同步保留完整 JSONL 过程树（`id → parentId`）用于溯源与任意节点 Fork。
 
 <div align="center">
-  <img src="./docs/assets/screenshot-board-view.png" alt="任务看板 2.0" width="100%" />
-  <br /><br />
-  <img src="./docs/assets/screenshot-process-tree.png" alt="激光过程树与文件面板联动" width="100%" />
+  <img src="./docs/assets/screenshot-board-view.png" alt="任务看板 2.0 四列全息视图" width="100%" />
 </div>
 
 ---
 
-### 5. 10+ 引擎统一管控、多账号隔离池 & 用量费用统计仪表盘
+### 5. 8 款「活态巡航」主会话派发图标 & 个性化外观定制
+
+内置 **8 款 Phasor 专属主会话派发图标**（幻彩相位结 / 光学液态结 / 全息星盘徽章 / 棱镜折光晶 / 量子陀螺仪 / 极光莲瓣核 / 神经星图阵 / 双星相位结），全系搭载「活态巡航」四态实时动效（执行中 / 已完成 / 执行失败 / 中断限流），配合 4 套用户消息气泡预设与统一毛玻璃设置中心，细节拉满。
+
+<div align="center">
+  <img src="./docs/assets/screenshot-settings-hub-icons.png" alt="8 款活态巡航主会话派发图标与消息气泡样式设置" width="100%" />
+</div>
+
+---
+
+### 6. 11+ 引擎统一管控、多账号隔离池 & 用量费用统计仪表盘
 
 - **外部智能体与引擎中心**：一键检测/安装/升级全部主流 CLI，支持官方 OAuth / API Key / 第三方服务商（OpenAI / Anthropic / Responses 三协议内存分发，不改原生配置），实时监测 5h / 周双周期额度并在限流时自动交棒。
 - **统计与使用情况仪表盘**：本地统计各智能体与模型的调用次数、成功率、Token 消耗、近 12 周活跃热力图以及 **CNY / USD 估算费用**，支持 CSV / JSON 导出。
 
 <div align="center">
-  <img src="./docs/assets/screenshot-settings-engines.png" alt="10+ 外部智能体与引擎统一管理中心" width="100%" />
+  <img src="./docs/assets/screenshot-settings-engines.png" alt="11+ 外部智能体与引擎统一管理中心" width="100%" />
   <br /><br />
   <img src="./docs/assets/screenshot-settings-usage.png" alt="用量、热力图与费用统计仪表盘" width="100%" />
 </div>
@@ -124,15 +136,16 @@
 
 | 智能体引擎 | 协议架构 | 通信通道 | 核心能力支持 |
 | :--- | :--- | :--- | :--- |
-| **Antigravity (`agy`)** | Tier A · Native ACP | ACP（推荐） / Native | 双向审批、明文思考、5h/周额度探针、原生斜杠命令、多模态 |
+| **Antigravity (`agy`)** | Tier A · Native ACP | ACP（推荐） / Native | 双向审批、明文思考、5h/周额度探针、原生斜杠命令、多模态、安全单通道凭据防冲突 |
 | **Claude Code** | Tier B · Hybrid Bridge | Native（推荐） / ACP 桥接 | 明文思考、子代理轨迹追踪、自定义命令扫描、服务商分发、多账号槽位 |
 | **Codex CLI** | Tier B · Hybrid Bridge | Native JSON-RPC / ACP 桥接 | `app-server` 双向会话、5h/周额度探针、服务商分发、审批拦截 |
+| **OMP (`omp`)** | Tier A · Native ACP | ACP | 原生 ACP 全流式、内置 MCP 与多模态、高速低延迟编排节点 |
 | **CodeBuddy** | Tier A · Native ACP | ACP | 原生 ACP 全流式、额度/点数追踪、内置 MCP 与内联预览 |
 | **Kimi CLI** | Tier A · Native ACP | ACP | 原生 ACP 接入、Skills 自动同步、原生 MCP 同步 |
 | **Gemini CLI** | Tier A · Native ACP | ACP | 标准 ACP、动态模型与斜杠命令发现 |
 | **OpenCode** | Tier A · Native ACP | ACP | 标准 ACP、子会话步骤追踪、多厂商服务商分发（64k 输出 + 视觉） |
 | **Pi CLI** | Tier B · Hybrid Bridge | Native Stream | 实时思考流、自定义扩展子代理、多厂商服务商分发（64k 输出） |
-| **DeepSeek Harness (`dsh`)** | Tier A · Managed ACP | ACP / Native | Phasor 托管运行时（v0.8.0）、20 轮工具循环 + 强制总结、多模态看图、内置联网 |
+| **DeepSeek Harness (`dsh`)** | Tier A · Managed ACP | ACP / Native | Phasor 托管运行时、20 轮工具循环 + 强制总结、多模态看图、内置联网 |
 | **自定义 ACP Agent** | Tier A · Custom ACP | Standard ACP | 设置页一键添加任意支持 ACP 协议的第三方或自研 Agent，实时握手探测 |
 | **Phasor Simulator** | Tier C · Built-in | Built-in | 零消耗离线演示、审批演练与回归验证引擎 |
 
@@ -141,7 +154,7 @@
 ## 🧩 内置 MCP 与 Skills 能力底座
 
 ### 1 个统一内置 MCP Server：`phasor-workbench`（共 47 个工具）
-Phasor 启动任何 Agent 时都会在运行期**自动挂载**（零侵入，不改原配置）；同时在 **设置 → MCP 服务管理** 支持一键或按需写入 Claude / Antigravity / Gemini / Codex / OpenCode / CodeBuddy / Kimi 原生配置，方便在独立终端 CLI 中直接调用：
+Phasor 启动任何 Agent 时都会在运行期**自动挂载**（零侵入，不改原配置）；同时在 **设置 → MCP 服务管理** 支持一键或按需写入 Claude / Antigravity / Gemini / Codex / OMP / OpenCode / CodeBuddy / Kimi 原生配置，方便在独立终端 CLI 中直接调用：
 
 - **任务与看板 CRUD（10 个）**：`phasor_get_task_context`、`phasor_update_checklist`、`phasor_spawn_subtopic`、`phasor_advance_status`、`phasor_list_tasks`、`phasor_get_task`、`phasor_create_task`、`phasor_update_task_status`、`phasor_start_run`、`phasor_handover_task`
 - **多智能体委派与协作子主题（4 个）**：`phasor_get_orchestration_guide`、`phasor_delegate_agents`、`phasor_spawn_worker`、`phasor_list_workers`
@@ -177,8 +190,8 @@ Phasor 启动任何 Agent 时都会在运行期**自动挂载**（零侵入，�
                                      │ 统一 AdapterStreamEvent / AdapterDelta
 ┌────────────────────────────────────▼─────────────────────────────────────────┐
 │              统一 ACP 优先多协议适配层：@phasor/adapters                       │
-│  [Tier A · Native/Custom ACP]  Antigravity / CodeBuddy / Kimi / Gemini /     │
-│                                OpenCode / DSH / 任意自定义 ACP Agent          │
+│  [Tier A · Native/Custom ACP]  Antigravity / OMP / CodeBuddy / Kimi /        │
+│                                Gemini / OpenCode / DSH / 任意自定义 ACP Agent │
 │  [Tier B · Hybrid ACP Bridge]  Claude Code / Codex CLI / Pi CLI              │
 │  [Tier C · Built-in]           Phasor Simulator                              │
 └──────────────────────────────────────────────────────────────────────────────┘
@@ -188,7 +201,7 @@ Phasor 启动任何 Agent 时都会在运行期**自动挂载**（零侵入，�
 | :--- | :--- |
 | [`packages/protocol/`](./packages/protocol/) | 唯一领域契约源（Zod Schema 校验 `Task`、`Run`、`EventNode`、`Artifact`、`QuotaProfile`、`CustomAcpAgentConfig` 及 REST/WS 事件） |
 | [`packages/core/`](./packages/core/) | 本地原子持久化（`storage.ts`）、JSONL 过程树（`event-tree.ts`）、Git Worktree 隔离与合并（`worktree.ts`）、交棒摘要（`handover.ts`） |
-| [`packages/adapters/`](./packages/adapters/) | 统一 ACP 传输层、CLI 生命周期与多账号隔离、额度探针、服务商内存分发及 10+ 引擎适配 |
+| [`packages/adapters/`](./packages/adapters/) | 统一 ACP 传输层、CLI 生命周期与多账号隔离、额度探针、服务商内存分发及 11+ 引擎适配 |
 | [`packages/client-sdk/`](./packages/client-sdk/) | 跨端共享 HTTP / WebSocket 客户端 SDK |
 | [`apps/daemon/`](./apps/daemon/) | 独立 Node.js 控制面（Hono REST + `ws` 广播、内置 MCP Server、编排/浏览器/桌面控制/联网搜索服务、Bot 控制器、终端托管） |
 | [`apps/web/`](./apps/web/) | React 19 + Vite + Tailwind CSS v4 + Zustand 统一工作台前端（默认简体中文，支持一键切换 English） |

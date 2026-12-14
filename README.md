@@ -1,8 +1,6 @@
 <div align="center">
 
-<img src="./docs/assets/phasor-hero-banner.jpg" alt="Phasor — Local-First Multi-Agent Orchestration Workbench" width="100%" />
-
-<br />
+<img src="./apps/desktop/assets/icon.png" alt="Phasor Logo" width="92" height="92" />
 
 # Phasor
 
@@ -21,13 +19,17 @@
 
 <p>
   <a href="#-多平台安装包下载">多平台下载</a> ·
-  <a href="#-实机操作演示antigravity-主控内联委派实录">实机演示</a> ·
+  <a href="#-实机操作演示">实机演示</a> ·
   <a href="#-核心特色与实机截图">核心截图</a> ·
   <a href="#-已接入的-agent-引擎矩阵">支持引擎</a> ·
   <a href="#-内置-mcp-与-skills-能力底座">MCP &amp; Skills</a> ·
   <a href="#-快速开始quick-start">源码构建</a> ·
   <a href="#-加入-phasor-交流群">QQ 交流群</a>
 </p>
+
+<br />
+
+<img src="./docs/assets/phasor-hero-banner.jpg" alt="Phasor — Local-First Multi-Agent Orchestration Workbench" width="100%" />
 
 </div>
 
@@ -47,7 +49,9 @@
 
 ---
 
-## 🎬 实机操作演示（Antigravity 主控内联委派实录）
+## 🎬 实机操作演示
+
+### 1. 会话内联委派实录（Antigravity 主控 · 阶段汇聚 DAG）
 
 > 真实多引擎全链路实录（纯净聊天视角）：由 **Antigravity (`agy`)** 作为主会话智能体自主发起 **先并后串阶段汇聚（菱形 DAG）** 内联委派 → 阶段 1 并行派发 **OMP** 与 **CodeBuddy** → 光学汇聚光轨实时流向阶段 2 **Claude Code** 提炼核心亮点 → 全部完成后自动唤醒 **Antigravity (`agy`)** 流式汇总结论，并支持点击卡片随时展开详情抽屉核查与追问。
 
@@ -57,6 +61,20 @@
 
 <p>
   <a href="./docs/assets/phasor-walkthrough.mp4"><strong>▶ 点击查看 1280p 高清内联委派实录视频（MP4）</strong></a>
+</p>
+
+</div>
+
+### 2. 协作子主题委派实录（Antigravity 主控 · 三栏分屏协同与自动唤醒）
+
+> 真实协作子主题全链路实录：由 **Antigravity (`agy`)** 主控调用 `phasor_spawn_worker` 派生 **后端调度核查（OMP）** 与 **前端交互核查（CodeBuddy）** 两个并行协作子主题 → 一键切入 **`分屏协作 (3)`** 同屏实时观察主控与双子主题并发执行 → 子主题完成后自动汇报并唤醒 **Antigravity (`agy`)** 输出最终总结。
+
+<div align="center">
+
+<img src="./docs/assets/phasor-subtopic-walkthrough.gif" alt="Phasor Antigravity 主会话协作子主题三栏分屏实录动图" width="100%" />
+
+<p>
+  <a href="./docs/assets/phasor-subtopic-walkthrough.mp4"><strong>▶ 点击查看 1280p 高清协作子主题实录视频（MP4）</strong></a>
 </p>
 
 </div>

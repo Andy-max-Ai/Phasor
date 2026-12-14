@@ -876,7 +876,8 @@ function CanvasWorkspace() {
   } = usePhasorStore();
   const { t, locale } = useI18n();
   const isZh = locale === 'zh';
-  const { fitView, fitBounds, zoomIn, zoomOut, zoomTo, setViewport, screenToFlowPosition } = useReactFlow();
+  const { fitView, fitBounds, zoomIn, zoomOut, zoomTo, setViewport, getViewport, screenToFlowPosition } =
+    useReactFlow();
   const viewport = useViewport();
 
   const [rfNodes, setRfNodes] = useState<Node[]>([]);
@@ -913,6 +914,7 @@ function CanvasWorkspace() {
   >(null);
 
   const hudRef = useRef<HTMLDivElement>(null);
+  const canvasContainerRef = useRef<HTMLDivElement>(null);
   const didInitialFitRef = useRef(false);
   const lastHandledFocusSeqRef = useRef<number>(canvasFocusSeq?.seq ?? 0);
   const sectionDragOriginRef = useRef<Record<string, { x: number; y: number; childIds: string[] }>>({});
@@ -923,8 +925,50 @@ function CanvasWorkspace() {
   spotlightTaskIdRef.current = spotlightTaskId;
   const viewportZoomRef = useRef<number>(viewport.zoom);
   viewportZoomRef.current = viewport.zoom;
-  const rfApiRef = useRef({ fitView, fitBounds, setViewport });
-  rfApiRef.current = { fitView, fitBounds, setViewport };
+  const rfApiRef = useRef({ fitView, fitBounds, setViewport, getViewport });
+  rfApiRef.current = { fitView, fitBounds, setViewport, getViewport };
+
+  // Allow Ctrl/Cmd + mouse wheel (and trackpad pinch) to zoom the canvas viewport even when
+  // the pointer is hovering inside a `.nowheel` scrollable area (such as a session card or composer).
+  useEffect(() => {
+    const container = canvasContainerRef.current;
+    if (!container) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.defaultPrevented || (!e.ctrlKey && !e.metaKey) || e.deltaY === 0) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target?.closest('.nowheel')) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      const rect = container.getBoundingClientRect();
+      const pointerX = e.clientX - rect.left;
+      const pointerY = e.clientY - rect.top;
+      const vp = rfApiRef.current.getViewport();
+      const rawDelta =
+        e.deltaMode === 1
+          ? e.deltaY * 16
+          : e.deltaMode === 2
+            ? e.deltaY * rect.height
+            : e.deltaY;
+      const clampedDelta = Math.max(-300, Math.min(300, rawDelta));
+      const factor = Math.pow(2, -clampedDelta * 0.002);
+      const nextZoom = Math.min(1.6, Math.max(0.2, vp.zoom * factor));
+      if (Math.abs(nextZoom - vp.zoom) < 1e-4) return;
+
+      const scaleRatio = nextZoom / vp.zoom;
+      const nextViewport = {
+        x: pointerX - (pointerX - vp.x) * scaleRatio,
+        y: pointerY - (pointerY - vp.y) * scaleRatio,
+        zoom: nextZoom
+      };
+      void rfApiRef.current.setViewport(nextViewport, { duration: 0 });
+      setCanvasBoardViewport(usePhasorStore.getState().activeCanvasBoardId, nextViewport);
+    };
+
+    container.addEventListener('wheel', onWheel, { passive: false });
+    return () => container.removeEventListener('wheel', onWheel);
+  }, [setCanvasBoardViewport]);
 
   // Refresh pulse visual state shortly after pipeline triggers so optical beam gracefully settles
   useEffect(() => {
@@ -2227,7 +2271,10 @@ function CanvasWorkspace() {
         </button>
       </div>
 
-      <div className={`relative flex-1 ${spaceHeld ? 'cursor-grab active:cursor-grabbing' : ''}`}>
+      <div
+        ref={canvasContainerRef}
+        className={`relative flex-1 ${spaceHeld ? 'cursor-grab active:cursor-grabbing' : ''}`}
+      >
         <ReactFlow
           nodes={rfNodes}
           edges={edges}
